@@ -1,4 +1,5 @@
 import React from "react";
+import { isOrderPaidAndDelivered } from "../context/OrderContext";
 import type { Order } from "../context/OrderContext";
 
 interface PaymentReceiptModalProps {
@@ -55,6 +56,33 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
   onClose
 }) => {
   if (!isOpen) return null;
+
+  if (!isOrderPaidAndDelivered(order)) {
+    return (
+      <div className="receipt-modal-backdrop" onClick={onClose}>
+        <div className="receipt-modal-dialog" onClick={(e) => e.stopPropagation()}>
+          <div className="receipt-modal-actions-bar no-print">
+            <div className="actions-left">
+              <span className="receipt-badge-status">🚫 Comprobante No Emitido</span>
+            </div>
+            <div className="actions-right">
+              <button className="btn-close-receipt" onClick={onClose}>
+                ✕ Cerrar
+              </button>
+            </div>
+          </div>
+          <div style={{ padding: "1.5rem", textAlign: "center" }}>
+            <h3 style={{ marginBottom: "0.5rem" }}>Boleta de Venta no disponible</h3>
+            <p style={{ color: "var(--gray-600)", margin: 0 }}>
+              {order.estado === "NO_ENTREGADO" || order.estado === "CANCELADO"
+                ? `El pedido #${order.idPedido} figura como ${order.estado.replace(/_/g, " ")} y no tuvo cobro confirmado. No corresponde emitir Boleta de Venta Electrónica.`
+                : `El pedido #${order.idPedido} aún no tiene entrega ni pago confirmado. La Boleta Electrónica se emitirá al confirmar el cobro.`}
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const subtotalGravado = Number((order.total / 1.18).toFixed(2));
   const igv = Number((order.total - subtotalGravado).toFixed(2));

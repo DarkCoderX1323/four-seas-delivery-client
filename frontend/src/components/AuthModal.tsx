@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { useAuth } from "../context/AuthContext";
+import { useStore } from "../context/StoreContext";
 
 export const AuthModal: React.FC = () => {
   const {
@@ -12,6 +13,8 @@ export const AuthModal: React.FC = () => {
     login,
     register
   } = useAuth();
+  const { deliveryZones } = useStore();
+  const activeZones = deliveryZones.filter((z) => z.activa);
 
   // Login inputs
   const [loginUser, setLoginUser] = useState("");
@@ -47,6 +50,10 @@ export const AuthModal: React.FC = () => {
     }
   };
 
+  const selectedDistrito = activeZones.some((z) => z.nombre === regDistrito)
+    ? regDistrito
+    : activeZones[0]?.nombre || regDistrito;
+
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -57,7 +64,7 @@ export const AuthModal: React.FC = () => {
       nombreUsuario: regUsuario,
       telefono: regTelefono,
       direccion: regDireccion,
-      distrito: regDistrito,
+      distrito: selectedDistrito,
       password: regPass
     });
 
@@ -255,17 +262,14 @@ export const AuthModal: React.FC = () => {
                 <label htmlFor="reg_distrito">Distrito habitual *</label>
                 <select
                   id="reg_distrito"
-                  value={regDistrito}
+                  value={selectedDistrito}
                   onChange={(e) => setRegDistrito(e.target.value)}
                 >
-                  <option value="San Isidro">San Isidro</option>
-                  <option value="Miraflores">Miraflores</option>
-                  <option value="Lince">Lince</option>
-                  <option value="Jesús María">Jesús María</option>
-                  <option value="Magdalena del Mar">Magdalena del Mar</option>
-                  <option value="Pueblo Libre">Pueblo Libre</option>
-                  <option value="San Borja">San Borja</option>
-                  <option value="Surquillo">Surquillo</option>
+                  {activeZones.map((zone) => (
+                    <option key={zone.id} value={zone.nombre}>
+                      {zone.nombre}
+                    </option>
+                  ))}
                 </select>
               </div>
 

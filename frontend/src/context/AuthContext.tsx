@@ -25,6 +25,12 @@ export interface AuthContextType {
     direccion?: string;
     distrito?: string;
   }) => Promise<{ success: boolean; message?: string }>;
+  updateProfile: (data: {
+    nombreCompleto: string;
+    telefono?: string;
+    direccion?: string;
+    distrito?: string;
+  }) => { success: boolean; message?: string };
   logout: () => void;
   isAuthModalOpen: boolean;
   setIsAuthModalOpen: (open: boolean) => void;
@@ -39,6 +45,35 @@ export interface AuthContextType {
 
 const AUTH_STORAGE_KEY = "four_seas_auth_user_v2";
 const ADDRESS_STORAGE_KEY = "four_seas_address_v2";
+const CLIENT_ACCOUNTS_KEY = "four_seas_client_accounts_v1";
+
+function loadClientAccounts(): Record<string, AuthUser> {
+  try {
+    const saved = localStorage.getItem(CLIENT_ACCOUNTS_KEY);
+    return saved ? JSON.parse(saved) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveClientAccount(account: AuthUser) {
+  if (account.rol !== "CLIENTE") return;
+  try {
+    const accounts = loadClientAccounts();
+    accounts[account.nombreUsuario.trim().toLowerCase()] = account;
+    localStorage.setItem(CLIENT_ACCOUNTS_KEY, JSON.stringify(accounts));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function buildStableClientId(username: string): string {
+  const normalized = username
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "_");
+  return `cli_${normalized || "cliente"}`;
+}
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -147,18 +182,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         distrito: "San Isidro"
       };
     } else {
-      authenticatedUser = {
-        id: String(Date.now()).slice(-5),
-        nombreUsuario: cleanUser,
-        nombreCompleto: cleanUser.charAt(0).toUpperCase() + cleanUser.slice(1),
-        rol: "CLIENTE",
-        telefono: "999888777",
-        direccion: currentAddress,
-        distrito: "San Isidro"
-      };
+      const accounts = loadClientAccounts();
+      const existingClient = accounts[cleanUser];
+      if (existingClient) {
+        authenticatedUser = existingClient;
+      } else {
+        authenticatedUser = {
+          id: buildStableClientId(cleanUser),
+          nombreUsuario: cleanUser,
+          nombreCompleto: cleanUser.charAt(0).toUpperCase() + cleanUser.slice(1),
+          rol: "CLIENTE",
+          telefono: "999888777",
+          direccion: currentAddress,
+          distrito: "San Isidro"
+        };
+        saveClientAccount(authenticatedUser);
+      }
     }
 
     setUser(authenticatedUser);
+    if (authenticatedUser.rol === "CLIENTE" && authenticatedUser.direccion) {
+      setCurrentAddress(authenticatedUser.direccion);
+    }
     setIsAuthModalOpen(false);
     setAuthModalReason(null);
 
@@ -186,15 +231,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, message: "La contraseña debe tener al menos 6 caracteres." };
     }
 
+    const cleanUsername = data.nombreUsuario.trim().toLowerCase();
+    const accounts = loadClientAccounts();
+    const existing = accounts[cleanUsername];
+
     const newUser: AuthUser = {
-      id: String(Date.now()).slice(-5),
-      nombreUsuario: data.nombreUsuario.trim(),
+      id: existing?.id || buildStableClientId(cleanUsername),
+      nombreUsuario: cleanUsername,
       nombreCompleto: data.nombreCompleto.trim(),
       telefono: data.telefono?.trim() || "987654321",
       direccion: data.direccion?.trim() || currentAddress,
       distrito: data.distrito || "San Isidro",
       rol: "CLIENTE"
     };
+
+    saveClientAccount(newUser);
 
     if (newUser.direccion) {
       setCurrentAddress(newUser.direccion);
@@ -212,6 +263,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { success: true };
   };
 
+  const updateProfile = (data: {
+    nombreCompleto: string;
+    telefono?: string;
+    direccion?: string;
+    distrito?: string;
+  }): { success: boolean; message?: string } => {
+    if (!user) {
+      return { success: false, message: "Debes iniciar sesión primero." };
+    }
+    if (!data.nombreCompleto.trim()) {
+      return { success: false, message: "El nombre completo es obligatorio." };
+    }
+
+    const updatedUser: AuthUser = {
+      ...user,
+      nombreCompleto: data.nombreCompleto.trim(),
+      telefono: data.telefono?.trim() || undefined,
+      direccion: data.direccion?.trim() || undefined,
+      distrito: data.distrito?.trim() || user.distrito
+    };
+
+    saveClientAccount(updatedUser);
+
+    if (updatedUser.direccion) {
+      setCurrentAddress(updatedUser.direccion);
+    }
+
+    setUser(updatedUser);
+    return { success: true };
+  };
+
   const logout = () => {
     setUser(null);
     setPendingSuccessCallback(null);
@@ -225,6 +307,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthenticated: !!user,
         login,
         register,
+        updateProfile,
         logout,
         isAuthModalOpen,
         setIsAuthModalOpen,
