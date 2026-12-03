@@ -1,5 +1,9 @@
-import React, { useState } from "react";
-import { useOrders } from "../context/OrderContext";
+import React, { useState, useMemo } from "react";
+import {
+  useOrders,
+  isOrderPaidAndDelivered,
+  isOrderOwnedByUser
+} from "../context/OrderContext";
 import { useAuth } from "../context/AuthContext";
 import type { OrderStatus } from "../context/OrderContext";
 import { PaymentReceiptModal } from "../components/PaymentReceiptModal";
@@ -14,15 +18,24 @@ export const ClientOrdersPage: React.FC<ClientOrdersPageProps> = ({
   onGoToStaff
 }) => {
   const { orders, activeOrderId, setActiveOrderId } = useOrders();
-  const { isAuthenticated, setIsAuthModalOpen, setAuthModalTab } = useAuth();
+  const { user, isAuthenticated, setIsAuthModalOpen, setAuthModalTab } = useAuth();
+
+  // Filtrado estricto: cada cliente solo visualiza sus propios pedidos
+  const visibleOrders = useMemo(
+    () => orders.filter((o) => isOrderOwnedByUser(o, user)),
+    [orders, user]
+  );
 
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(
-    activeOrderId || (orders.length > 0 ? orders[0].idPedido : null)
+    activeOrderId || null
   );
 
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
 
-  const selectedOrder = orders.find((o) => o.idPedido === selectedOrderId) || orders[0];
+  const selectedOrder =
+    visibleOrders.find((o) => o.idPedido === selectedOrderId) ||
+    visibleOrders.find((o) => o.idPedido === activeOrderId) ||
+    visibleOrders[0];
 
   const STATUS_STEPS: Array<{ key: OrderStatus; label: string; icon: string }> = [
     { key: "PENDIENTE", label: "1. Recibido", icon: "📝" },
@@ -61,6 +74,8 @@ export const ClientOrdersPage: React.FC<ClientOrdersPageProps> = ({
         return <span className="status-badge badge-route">🛵 Motorizado en camino</span>;
       case "ENTREGADO":
         return <span className="status-badge badge-delivered">✅ Entregado con éxito</span>;
+      case "NO_ENTREGADO":
+        return <span className="status-badge badge-cancelled">⚠️ No entregado</span>;
       case "CANCELADO":
         return <span className="status-badge badge-cancelled">❌ Cancelado</span>;
       default:
@@ -89,8 +104,8 @@ export const ClientOrdersPage: React.FC<ClientOrdersPageProps> = ({
     );
   }
 
-  // 2. Si no hay pedidos
-  if (orders.length === 0) {
+  // 2. Si no hay pedidos del cliente actual
+  if (visibleOrders.length === 0) {
     return (
       <div className="client-orders-empty">
         <div className="empty-icon">🥢</div>
@@ -112,10 +127,10 @@ export const ClientOrdersPage: React.FC<ClientOrdersPageProps> = ({
         <div className="sim-info">
           <span className="live-pulse">🔴 EN VIVO</span>
           <span>
-            <strong>Flujo Manual Operativo:</strong> Tu pedido se actualiza en tiempo real conforme cada miembro del equipo (Recepción, Cocina y Motorizado) procesa su etapa.
+            <strong>Seguimiento Personalizado:</strong> Aquí visualizas únicamente tus pedidos realizados y su estado en tiempo real.
           </span>
         </div>
-        {onGoToStaff && (
+        {onGoToStaff && user?.rol !== "CLIENTE" && (
           <button className="goto-staff-quick-btn" onClick={onGoToStaff}>
             🏮 Panel Operativo (Staff) ➔
           </button>
@@ -126,14 +141,14 @@ export const ClientOrdersPage: React.FC<ClientOrdersPageProps> = ({
         {/* Columna izquierda: Lista de pedidos */}
         <aside className="orders-sidebar no-print">
           <div className="sidebar-header">
-            <h3>📦 Mis Pedidos ({orders.length})</h3>
+            <h3>📦 Mis Pedidos ({visibleOrders.length})</h3>
             <button className="back-link-btn" onClick={onBackToMenu}>
               + Nuevo Pedido
             </button>
           </div>
 
           <div className="orders-sidebar-list">
-            {orders.map((order) => (
+            {visibleOrders.map((order) => (
               <div
                 key={order.idPedido}
                 className={`order-sidebar-card ${order.idPedido === selectedOrder?.idPedido ? "selected" : ""}`}
@@ -176,35 +191,53 @@ export const ClientOrdersPage: React.FC<ClientOrdersPageProps> = ({
               </div>
 
               {/* Stepper de progreso estilo PedidosYa */}
-              <div className="stepper-section">
-                <div className="stepper-progress-bar">
-                  <div
-                    className="stepper-progress-fill"
-                    style={{
-                      width: `${(currentStep / (STATUS_STEPS.length - 1)) * 100}%`
-                    }}
-                  />
+              {selectedOrder.estado === "NO_ENTREGADO" ? (
+                <div className="alert alert-error" style={{ marginTop: "1rem" }}>
+                  <div>
+                    <strong>⚠️ Pedido no entregado ({selectedOrder.incidenciaEntrega?.motivo || "Incidencia en reparto"})</strong>
+                    {selectedOrder.incidenciaEntrega?.detalle && (
+                      <p style={{ margin: "0.35rem 0 0" }}>{selectedOrder.incidenciaEntrega.detalle}</p>
+                    )}
+                    <small style={{ display: "block", marginTop: "0.35rem" }}>
+                      No se registró cobro ni ingreso por este pedido.
+                    </small>
+                  </div>
                 </div>
-
-                <div className="stepper-nodes">
-                  {STATUS_STEPS.map((step, idx) => {
-                    const isDone = idx <= currentStep;
-                    const isCurrent = idx === currentStep;
-
-                    return (
-                      <div
-                        key={step.key}
-                        className={`stepper-node ${isDone ? "done" : ""} ${isCurrent ? "current" : ""}`}
-                      >
-                        <div className="node-icon-circle">{step.icon}</div>
-                        <span className="node-text">{step.label}</span>
-                      </div>
-                    );
-                  })}
+              ) : selectedOrder.estado === "CANCELADO" ? (
+                <div className="alert alert-error" style={{ marginTop: "1rem" }}>
+                  ❌ Este pedido fue cancelado antes de su entrega. No se registró cobro.
                 </div>
-              </div>
+              ) : (
+                <div className="stepper-section">
+                  <div className="stepper-progress-bar">
+                    <div
+                      className="stepper-progress-fill"
+                      style={{
+                        width: `${(currentStep / (STATUS_STEPS.length - 1)) * 100}%`
+                      }}
+                    />
+                  </div>
 
-              {selectedOrder.motorizadoAsignado && (
+                  <div className="stepper-nodes">
+                    {STATUS_STEPS.map((step, idx) => {
+                      const isDone = idx <= currentStep;
+                      const isCurrent = idx === currentStep;
+
+                      return (
+                        <div
+                          key={step.key}
+                          className={`stepper-node ${isDone ? "done" : ""} ${isCurrent ? "current" : ""}`}
+                        >
+                          <div className="node-icon-circle">{step.icon}</div>
+                          <span className="node-text">{step.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {selectedOrder.motorizadoAsignado && selectedOrder.estado === "EN_CAMINO" && (
                 <div className="rider-banner">
                   <span className="rider-icon">🛵</span>
                   <div>
@@ -235,6 +268,11 @@ export const ClientOrdersPage: React.FC<ClientOrdersPageProps> = ({
                         </div>
                         <span className="timeline-agent">👤 Registrado por: {h.usuario}</span>
                         {h.nota && <p className="timeline-note">"{h.nota}"</p>}
+                        {h.evidenciaFoto && (
+                          <div className="timeline-evidence-thumb">
+                            <img src={h.evidenciaFoto} alt={h.evidenciaNombre || "Evidencia"} />
+                          </div>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -244,8 +282,18 @@ export const ClientOrdersPage: React.FC<ClientOrdersPageProps> = ({
               {/* Desglose de platos y comprobante */}
               <div className="receipt-card">
                 <div className="receipt-header">
-                  <h3>🧾 Comprobante de Pago</h3>
-                  <span className="receipt-id">{selectedOrder.comprobante?.idComprobante}</span>
+                  <h3>
+                    {isOrderPaidAndDelivered(selectedOrder)
+                      ? "🧾 Comprobante de Pago"
+                      : "📄 Resumen del Pedido"}
+                  </h3>
+                  <span className="receipt-id">
+                    {isOrderPaidAndDelivered(selectedOrder)
+                      ? selectedOrder.comprobante?.idComprobante || `B001-${selectedOrder.idPedido}`
+                      : selectedOrder.estado === "NO_ENTREGADO" || selectedOrder.estado === "CANCELADO"
+                      ? "Sin boleta"
+                      : "Pre-cuenta"}
+                  </span>
                 </div>
 
                 <div className="receipt-address-box">
@@ -267,6 +315,16 @@ export const ClientOrdersPage: React.FC<ClientOrdersPageProps> = ({
                   <div className="r-row">
                     <span>Método de pago:</span>
                     <strong>{selectedOrder.metodoPago}</strong>
+                  </div>
+                  <div className="r-row">
+                    <span>Estado de cobro:</span>
+                    <strong>
+                      {isOrderPaidAndDelivered(selectedOrder)
+                        ? "✅ Pago confirmado"
+                        : selectedOrder.estado === "NO_ENTREGADO" || selectedOrder.estado === "CANCELADO"
+                        ? "🚫 Sin cobro"
+                        : "⏳ Pendiente contraentrega"}
+                    </strong>
                   </div>
                 </div>
 
@@ -303,25 +361,33 @@ export const ClientOrdersPage: React.FC<ClientOrdersPageProps> = ({
                   </div>
                 </div>
 
-                <div className="receipt-print-actions">
-                  <button
-                    className="btn-open-ticket"
-                    onClick={() => setIsReceiptModalOpen(true)}
-                  >
-                    🧾 Ver Boleta Electrónica
-                  </button>
-                  <button
-                    className="print-ticket-btn"
-                    onClick={() => {
-                      setIsReceiptModalOpen(true);
-                      setTimeout(() => {
-                        window.print();
-                      }, 200);
-                    }}
-                  >
-                    🖨️ Imprimir Boleta
-                  </button>
-                </div>
+                {isOrderPaidAndDelivered(selectedOrder) ? (
+                  <div className="receipt-print-actions">
+                    <button
+                      className="btn-open-ticket"
+                      onClick={() => setIsReceiptModalOpen(true)}
+                    >
+                      🧾 Ver Boleta Electrónica
+                    </button>
+                    <button
+                      className="print-ticket-btn"
+                      onClick={() => {
+                        setIsReceiptModalOpen(true);
+                        setTimeout(() => {
+                          window.print();
+                        }, 200);
+                      }}
+                    >
+                      🖨️ Imprimir Boleta
+                    </button>
+                  </div>
+                ) : (
+                  <div className="receipt-unissued-notice">
+                    {selectedOrder.estado === "NO_ENTREGADO" || selectedOrder.estado === "CANCELADO"
+                      ? "🚫 No se emitió Boleta de Venta Electrónica porque el pedido no fue entregado ni pagado."
+                      : "⏳ La Boleta de Venta Electrónica se emitirá al confirmarse la entrega y el pago."}
+                  </div>
+                )}
               </div>
             </div>
 

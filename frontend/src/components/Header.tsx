@@ -1,8 +1,9 @@
 import React, { useState, useRef, useEffect } from "react";
 import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
-import { useOrders } from "../context/OrderContext";
+import { useOrders, isOrderOwnedByUser } from "../context/OrderContext";
 import { useStore } from "../context/StoreContext";
+import { ProfileModal } from "./ProfileModal";
 
 export type AppTab = "menu" | "my-orders" | "staff" | "admin-users";
 
@@ -35,6 +36,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [tempAddress, setTempAddress] = useState(currentAddress);
 
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -51,7 +53,11 @@ export const Header: React.FC<HeaderProps> = ({
   }, []);
 
   const activeOrdersCount = orders.filter(
-    (o) => o.estado !== "ENTREGADO" && o.estado !== "CANCELADO"
+    (o) =>
+      isOrderOwnedByUser(o, user) &&
+      o.estado !== "ENTREGADO" &&
+      o.estado !== "CANCELADO" &&
+      o.estado !== "NO_ENTREGADO"
   ).length;
 
   const handleOpenLogin = () => {
@@ -345,6 +351,20 @@ export const Header: React.FC<HeaderProps> = ({
                               <small>Chaufas, combinados y platos al wok</small>
                             </div>
                           </button>
+
+                          <button
+                            className="pro-dropdown-item"
+                            onClick={() => {
+                              setIsUserMenuOpen(false);
+                              setIsProfileModalOpen(true);
+                            }}
+                          >
+                            <span className="item-icon">✏️</span>
+                            <div className="item-text">
+                              <strong>Mi Perfil y Datos</strong>
+                              <small>Editar nombre, celular y dirección</small>
+                            </div>
+                          </button>
                         </>
                       )}
 
@@ -507,6 +527,10 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
       )}
+      <ProfileModal
+        isOpen={isProfileModalOpen}
+        onClose={() => setIsProfileModalOpen(false)}
+      />
     </>
   );
 };

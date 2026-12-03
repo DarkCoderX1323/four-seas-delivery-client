@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { useStore } from "../context/StoreContext";
 import { useAuth } from "../context/AuthContext";
+import { AddDishPanel } from "./AddDishPanel";
 
 interface StockManagementModalProps {
   isOpen: boolean;
@@ -122,6 +123,8 @@ export const StockManagementModal: React.FC<StockManagementModalProps> = ({
     toggleProductAvailability,
     resetAllProductsAvailability,
     updateProductPrice,
+    addProduct,
+    deleteProduct,
     outOfStockCount
   } = useStore();
 
@@ -133,6 +136,7 @@ export const StockManagementModal: React.FC<StockManagementModalProps> = ({
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [editingReason, setEditingReason] = useState<boolean>(false);
   const [tempReason, setTempReason] = useState<string>(closedReason);
+  const [isAddDishOpen, setIsAddDishOpen] = useState<boolean>(false);
 
   if (!isOpen) return null;
 
@@ -192,11 +196,11 @@ export const StockManagementModal: React.FC<StockManagementModalProps> = ({
         <div className="stock-modal-header">
           <div>
             <div className="stock-badge">OPERACIONES DE RESTAURANTE &amp; CARTA</div>
-            <h2>🥡 Control de Stock, Precios y Estado del Restaurante</h2>
+            <h2>🥡 Control de Carta, Platos y Stock del Restaurante</h2>
             <p className="stock-subhead">
               Gestiona stock, pausa pedidos y{" "}
               {isAdmin ? (
-                <strong>edita precios de platos en tiempo real</strong>
+                <strong>agrega nuevos platos o edita precios en tiempo real</strong>
               ) : (
                 "consulta precios actuales"
               )}{" "}
@@ -340,6 +344,15 @@ export const StockManagementModal: React.FC<StockManagementModalProps> = ({
             </div>
 
             <div className="stock-toolbar-actions">
+              {isAdmin && (
+                <button
+                  type="button"
+                  className="btn-add-dish-trigger"
+                  onClick={() => setIsAddDishOpen((prev) => !prev)}
+                >
+                  {isAddDishOpen ? "✕ Cerrar Formulario" : "➕ Agregar Nuevo Plato"}
+                </button>
+              )}
               {outOfStockCount > 0 && (
                 <button
                   type="button"
@@ -352,6 +365,20 @@ export const StockManagementModal: React.FC<StockManagementModalProps> = ({
               )}
             </div>
           </div>
+
+          {isAdmin && isAddDishOpen && (
+            <AddDishPanel
+              categories={categories}
+              onAddProduct={addProduct}
+              onCancel={() => setIsAddDishOpen(false)}
+              onCreated={(created) => {
+                setIsAddDishOpen(false);
+                setSelectedCategory("ALL");
+                setSearchTerm("");
+                triggerFeedback(`✅ Plato "${created.nombre}" agregado a la carta (S/ ${Number(created.precio).toFixed(2)})`);
+              }}
+            />
+          )}
 
           {/* Filtros de búsqueda y categorías */}
           <div className="stock-filters-row">
@@ -436,7 +463,7 @@ export const StockManagementModal: React.FC<StockManagementModalProps> = ({
                       )}
                     </div>
 
-                    <div className="dish-action-col">
+                    <div className="dish-action-col" style={{ display: "flex", alignItems: "center", gap: "0.4rem", justifyContent: "flex-end" }}>
                       <button
                         type="button"
                         className={`btn-stock-toggle ${isAvail ? "toggle-avail" : "toggle-soldout"}`}
@@ -455,6 +482,21 @@ export const StockManagementModal: React.FC<StockManagementModalProps> = ({
                           </>
                         )}
                       </button>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          className="btn-delete-dish-mini"
+                          title={`Eliminar "${p.nombre}" de la carta`}
+                          onClick={() => {
+                            if (window.confirm(`¿Eliminar "${p.nombre}" de la carta?`)) {
+                              deleteProduct(p.idProducto);
+                              triggerFeedback(`🗑️ Plato "${p.nombre}" eliminado de la carta.`);
+                            }
+                          }}
+                        >
+                          🗑️
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

@@ -1,8 +1,19 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
 import { useOrders } from "../context/OrderContext";
 import { useStore } from "../context/StoreContext";
+import type { DeliveryZone } from "../context/StoreContext";
+
+function findMatchingZone(zones: DeliveryZone[], text?: string): DeliveryZone | undefined {
+  const query = text?.trim().toLowerCase();
+  if (!query) return undefined;
+  return zones.find((z) => {
+    const fullName = z.nombre.toLowerCase();
+    const baseName = fullName.replace(/\s*\(.*?\)/g, "").trim();
+    return fullName.includes(query) || (baseName.length > 0 && query.includes(baseName));
+  });
+}
 
 interface CheckoutModalProps {
   isOpen: boolean;
@@ -31,37 +42,59 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmedId, setConfirmedId] = useState<number | null>(null);
+  const [confirmedTotal, setConfirmedTotal] = useState<number | null>(null);
 
-  const activeZones = deliveryZones.filter((z) => z.activa);
+  const activeZones = useMemo(
+    () => deliveryZones.filter((z) => z.activa),
+    [deliveryZones]
+  );
 
-  // Inicializar o ajustar zona seleccionada
+  const wasOpenRef = useRef(false);
+  const lastAuthUserIdRef = useRef<string | null>(null);
+
+  const effectiveZonaId = activeZones.some((z) => z.id === zonaId)
+    ? zonaId
+    : activeZones[0]?.id || "";
+
+  // Auto-completar datos solo al abrir el modal o al iniciar sesión desde el checkout
   useEffect(() => {
-    if (activeZones.length > 0 && (!zonaId || !activeZones.find((z) => z.id === zonaId))) {
-      setZonaId(activeZones[0].id);
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      lastAuthUserIdRef.current = null;
+      return;
     }
-  }, [activeZones, zonaId]);
 
-  // Auto-completar datos si el usuario ha iniciado sesión
-  useEffect(() => {
-    if (isAuthenticated && user) {
-      setNombre(user.nombreCompleto);
-      if (user.telefono) setTelefono(user.telefono);
-      if (user.direccion) setDireccion(user.direccion);
-      if (user.distrito) {
-        const foundZone = activeZones.find(
-          (z) => z.nombre.toLowerCase().includes(user.distrito?.toLowerCase() || "")
-        );
+    const currentUserId = isAuthenticated && user ? user.id : null;
+    const justOpened = !wasOpenRef.current;
+    const userChangedWhileOpen =
+      currentUserId !== null && lastAuthUserIdRef.current !== currentUserId;
+
+    if (justOpened || userChangedWhileOpen) {
+      if (isAuthenticated && user) {
+        setNombre(user.nombreCompleto);
+        if (user.telefono) setTelefono(user.telefono);
+        const resolvedAddress = user.direccion || currentAddress || "";
+        if (resolvedAddress) setDireccion(resolvedAddress);
+
+        const foundZone =
+          findMatchingZone(activeZones, user.distrito) ||
+          findMatchingZone(activeZones, resolvedAddress);
+        if (foundZone) setZonaId(foundZone.id);
+      } else {
+        if (currentAddress) setDireccion(currentAddress);
+        const foundZone = findMatchingZone(activeZones, currentAddress);
         if (foundZone) setZonaId(foundZone.id);
       }
-    } else if (currentAddress) {
-      setDireccion(currentAddress);
     }
-  }, [isAuthenticated, user, currentAddress, isOpen, activeZones]);
+
+    wasOpenRef.current = true;
+    lastAuthUserIdRef.current = currentUserId;
+  }, [isOpen, isAuthenticated, user, currentAddress, activeZones]);
 
   if (!isOpen) return null;
 
   const currentZone =
-    activeZones.find((z) => z.id === zonaId) ||
+    activeZones.find((z) => z.id === effectiveZonaId) ||
     activeZones[0] || {
       id: "0",
       nombre: "San Miguel",
@@ -96,8 +129,17 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     setIsSubmitting(true);
 
     setTimeout(() => {
-      // Registrar el pedido en el OrderContext centralizado
+      const ownerId =
+        isAuthenticated && user ? user.id : `guest_${Date.now()}`;
+      const ownerUsername =
+        isAuthenticated && user
+          ? user.nombreUsuario.trim().toLowerCase()
+          : ownerId;
+
+      // Registrar el pedido en el OrderContext centralizado vinculado al cliente
       const created = createOrder({
+        clienteId: ownerId,
+        clienteUsuario: ownerUsername,
         cliente: {
           nombre: nombre.trim(),
           telefono: telefono.trim(),
@@ -121,6 +163,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       });
 
       setConfirmedId(created.idPedido);
+      setConfirmedTotal(created.total);
       clearCart();
       setIsSubmitting(false);
 
@@ -130,9 +173,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     }, 600);
   };
 
+  const handleCloseModal = () => {
+    setConfirmedId(null);
+    setConfirmedTotal(null);
+    onClose();
+  };
+
   const handleGoToTracking = () => {
     const id = confirmedId;
     setConfirmedId(null);
+    setConfirmedTotal(null);
     onClose();
     if (onOrderCreated && id) {
       onOrderCreated(id);
@@ -140,11 +190,11 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay" onClick={handleCloseModal}>
       <div className="checkout-modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h2>{confirmedId ? "🎉 ¡Pedido Recibido con Éxito!" : "🛵 Confirmar Entrega Four Seas"}</h2>
-          <button className="modal-close-btn" onClick={onClose}>
+          <button className="modal-close-btn" onClick={handleCloseModal}>
             ✕
           </button>
         </div>
@@ -160,7 +210,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             <div className="order-ticket">
               <div className="ticket-header">
                 <strong>Pedido #{confirmedId}</strong>
-                <span>Entrega en aprox. 35 - 45 min</span>
+                <span>Entrega en aprox. {currentZone.tiempoEstimado}</span>
               </div>
               <div className="ticket-divider"></div>
               <div className="ticket-row">
@@ -173,7 +223,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               </div>
               <div className="ticket-row highlight">
                 <span>Total a pagar:</span>
-                <span>S/ {grandTotal.toFixed(2)}</span>
+                <span>S/ {(confirmedTotal ?? grandTotal).toFixed(2)}</span>
               </div>
             </div>
 
@@ -183,10 +233,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               </button>
               <button
                 className="success-done-btn"
-                onClick={() => {
-                  setConfirmedId(null);
-                  onClose();
-                }}
+                onClick={handleCloseModal}
               >
                 Cerrar
               </button>
@@ -247,7 +294,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   </div>
                   <select
                     id="chk_zona"
-                    value={zonaId}
+                    value={effectiveZonaId}
                     onChange={(e) => setZonaId(e.target.value)}
                   >
                     {activeZones.map((z) => (

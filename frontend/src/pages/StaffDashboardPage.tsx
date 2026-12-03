@@ -1,15 +1,22 @@
 import React, { useState, useMemo } from "react";
-import { useOrders } from "../context/OrderContext";
+import { useOrders, isOrderPaidAndDelivered } from "../context/OrderContext";
 import type { Order, OrderStatus } from "../context/OrderContext";
 import { useAuth } from "../context/AuthContext";
 import { DailyCashClosureModal } from "../components/DailyCashClosureModal";
 import { StockManagementModal } from "../components/StockManagementModal";
 import { DeliveryZonesModal } from "../components/DeliveryZonesModal";
 import { PaymentReceiptModal } from "../components/PaymentReceiptModal";
+import { RiderDeliveryCard } from "../components/RiderDeliveryCard";
 import { useStore } from "../context/StoreContext";
 
 export const StaffDashboardPage: React.FC = () => {
-  const { orders, updateOrderStatus, assignMotorizado } = useOrders();
+  const {
+    orders,
+    updateOrderStatus,
+    confirmOrderDeliveryAndPayment,
+    reportFailedDelivery,
+    assignMotorizado
+  } = useOrders();
   const { user, isAuthenticated, setIsAuthModalOpen, setAuthModalTab } = useAuth();
   const { isStoreOpen, toggleStoreOpen, outOfStockCount, deliveryZones } = useStore();
 
@@ -23,6 +30,11 @@ export const StaffDashboardPage: React.FC = () => {
   const [isStockModalOpen, setIsStockModalOpen] = useState(false);
   const [isZonesModalOpen, setIsZonesModalOpen] = useState(false);
   const [selectedOrderForReceipt, setSelectedOrderForReceipt] = useState<Order | null>(null);
+  const [selectedEvidencePreview, setSelectedEvidencePreview] = useState<{
+    title: string;
+    image: string;
+    detail?: string;
+  } | null>(null);
 
   // Filtros de la tabla de auditoría para el Administrador
   const [auditSearch, setAuditSearch] = useState("");
@@ -31,6 +43,31 @@ export const StaffDashboardPage: React.FC = () => {
 
   const [selectedMotorizado, setSelectedMotorizado] = useState("Pedro Quispe (Moto 02)");
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+
+  // Filtrado reactivo de pedidos para la tabla de auditoría del Administrador
+  const filteredAuditOrders = useMemo(() => {
+    return orders.filter((o) => {
+      if (auditStatusFilter !== "TODOS" && o.estado !== auditStatusFilter) {
+        return false;
+      }
+
+      if (auditPaymentFilter === "EFECTIVO" && !o.metodoPago.toUpperCase().includes("EFECTIVO")) return false;
+      if (auditPaymentFilter === "DIGITAL" && (!o.metodoPago.toUpperCase().includes("YAPE") && !o.metodoPago.toUpperCase().includes("PLIN"))) return false;
+      if (auditPaymentFilter === "TARJETA" && (!o.metodoPago.toUpperCase().includes("TARJETA") && !o.metodoPago.toUpperCase().includes("POS") && !o.metodoPago.toUpperCase().includes("VISA"))) return false;
+
+      if (auditSearch.trim()) {
+        const query = auditSearch.trim().toLowerCase();
+        const matchId = o.idPedido.toString().includes(query);
+        const matchName = o.cliente.nombre.toLowerCase().includes(query);
+        const matchPhone = o.cliente.telefono.includes(query);
+        const matchDistrict = o.cliente.distrito.toLowerCase().includes(query);
+        const matchDish = o.items.some((it) => it.nombre.toLowerCase().includes(query));
+        return matchId || matchName || matchPhone || matchDistrict || matchDish;
+      }
+
+      return true;
+    });
+  }, [orders, auditStatusFilter, auditPaymentFilter, auditSearch]);
 
   const triggerFeedback = (msg: string) => {
     setActionFeedback(msg);
@@ -82,24 +119,32 @@ export const StaffDashboardPage: React.FC = () => {
 
   const activeArea = user.rol === "ADMINISTRADOR" ? adminSupervisedArea : user.rol;
 
-  // Métricas financieras
-  const nonCanceledOrders = orders.filter((o) => o.estado !== "CANCELADO");
-  const deliveredOrders = orders.filter((o) => o.estado === "ENTREGADO");
+  // Métricas financieras: SOLO cuentan pedidos entregados con pago confirmado
+  const paidOrders = orders.filter(isOrderPaidAndDelivered);
+  const notDeliveredOrders = orders.filter((o) => o.estado === "NO_ENTREGADO");
   const canceledOrders = orders.filter((o) => o.estado === "CANCELADO");
-  const pedidosActivos = orders.filter((o) => o.estado !== "ENTREGADO" && o.estado !== "CANCELADO").length;
+  const activeInCourseOrders = orders.filter(
+    (o) =>
+      o.estado !== "ENTREGADO" &&
+      o.estado !== "CANCELADO" &&
+      o.estado !== "NO_ENTREGADO"
+  );
+  const pedidosActivos = activeInCourseOrders.length;
 
-  const totalVentas = nonCanceledOrders.reduce((sum, o) => sum + o.total, 0);
-  const ticketPromedio = orders.length > 0 ? totalVentas / (nonCanceledOrders.length || 1) : 0;
+  const totalVentas = paidOrders.reduce((sum, o) => sum + o.total, 0);
+  const pendingCollectionTotal = activeInCourseOrders.reduce((sum, o) => sum + o.total, 0);
+  const lostRevenueTotal = notDeliveredOrders.reduce((sum, o) => sum + o.total, 0);
+  const ticketPromedio = paidOrders.length > 0 ? totalVentas / paidOrders.length : 0;
 
-  const totalEfectivo = nonCanceledOrders
+  const totalEfectivo = paidOrders
     .filter((o) => o.metodoPago.toUpperCase().includes("EFECTIVO") || o.metodoPago.toUpperCase().includes("CONTRAENTREGA"))
     .reduce((sum, o) => sum + o.total, 0);
 
-  const totalYapePlin = nonCanceledOrders
+  const totalYapePlin = paidOrders
     .filter((o) => o.metodoPago.toUpperCase().includes("YAPE") || o.metodoPago.toUpperCase().includes("PLIN") || o.metodoPago.toUpperCase().includes("BILLETERA"))
     .reduce((sum, o) => sum + o.total, 0);
 
-  const totalTarjeta = nonCanceledOrders
+  const totalTarjeta = paidOrders
     .filter((o) => o.metodoPago.toUpperCase().includes("TARJETA") || o.metodoPago.toUpperCase().includes("POS") || o.metodoPago.toUpperCase().includes("VISA"))
     .reduce((sum, o) => sum + o.total, 0);
 
@@ -113,44 +158,23 @@ export const StaffDashboardPage: React.FC = () => {
   const countPreparacion = orders.filter((o) => o.estado === "EN_PREPARACION").length;
   const countListos = orders.filter((o) => o.estado === "LISTO_PARA_ENTREGA").length;
   const countCamino = orders.filter((o) => o.estado === "EN_CAMINO").length;
-  const countEntregados = orders.filter((o) => o.estado === "ENTREGADO").length;
-
-  // Filtrado reactivo de pedidos para la tabla de auditoría del Administrador
-  const filteredAuditOrders = useMemo(() => {
-    return orders.filter((o) => {
-      // 1. Filtro de estado
-      if (auditStatusFilter !== "TODOS" && o.estado !== auditStatusFilter) {
-        return false;
-      }
-
-      // 2. Filtro de método de pago
-      if (auditPaymentFilter === "EFECTIVO" && !o.metodoPago.toUpperCase().includes("EFECTIVO")) return false;
-      if (auditPaymentFilter === "DIGITAL" && (!o.metodoPago.toUpperCase().includes("YAPE") && !o.metodoPago.toUpperCase().includes("PLIN"))) return false;
-      if (auditPaymentFilter === "TARJETA" && (!o.metodoPago.toUpperCase().includes("TARJETA") && !o.metodoPago.toUpperCase().includes("POS") && !o.metodoPago.toUpperCase().includes("VISA"))) return false;
-
-      // 3. Búsqueda por texto (ID, Cliente, Teléfono, Distrito, Platos)
-      if (auditSearch.trim()) {
-        const query = auditSearch.trim().toLowerCase();
-        const matchId = o.idPedido.toString().includes(query);
-        const matchName = o.cliente.nombre.toLowerCase().includes(query);
-        const matchPhone = o.cliente.telefono.includes(query);
-        const matchDistrict = o.cliente.distrito.toLowerCase().includes(query);
-        const matchDish = o.items.some((it) => it.nombre.toLowerCase().includes(query));
-        return matchId || matchName || matchPhone || matchDistrict || matchDish;
-      }
-
-      return true;
-    });
-  }, [orders, auditStatusFilter, auditPaymentFilter, auditSearch]);
+  const countEntregados = paidOrders.length;
 
   // Descarga de Excel/CSV en 1 clic
   const handleQuickExportCSV = () => {
     let csv = "\uFEFF";
-    csv += "FOUR SEAS INTERNATIONAL HOUSE S.A.C.;RUC: 20601234567\n";
+    csv += "FOUR SEAS INTERNATIONAL HOUSE S.A.C.;RUC: 20525050891\n";
     csv += `REPORTE CONSOLIDADO DE PEDIDOS;Emisión:;${new Date().toLocaleDateString("es-PE")} ${new Date().toLocaleTimeString("es-PE")}\n\n`;
-    csv += "ID Pedido;Hora;Cliente;Teléfono;Distrito;Dirección;Método Pago;Subtotal (S/);Envío (S/);Total (S/);Estado;Motorizado;Comprobante\n";
+    csv += "ID Pedido;Hora;Cliente;Teléfono;Distrito;Dirección;Método Pago;Pago Confirmado;Subtotal (S/);Envío (S/);Total (S/);Estado;Motorizado;Comprobante;Motivo Incidencia\n";
     orders.forEach((o) => {
-      csv += `"${o.idPedido}";"${o.fechaHora}";"${o.cliente.nombre}";"${o.cliente.telefono}";"${o.cliente.distrito}";"${o.cliente.direccion}";"${o.metodoPago}";"${o.subtotal.toFixed(2)}";"${o.costoEnvio.toFixed(2)}";"${o.total.toFixed(2)}";"${o.estado}";"${o.motorizadoAsignado || "N/A"}";"${o.comprobante?.idComprobante || "N/A"}"\n`;
+      const paidLabel = isOrderPaidAndDelivered(o) ? "SI" : "NO";
+      const incidentLabel = o.incidenciaEntrega
+        ? `${o.incidenciaEntrega.motivo}: ${o.incidenciaEntrega.detalle}`
+        : "";
+      const receiptLabel = isOrderPaidAndDelivered(o)
+        ? o.comprobante?.idComprobante || "EMITIDA"
+        : "NO EMITIDO";
+      csv += `"${o.idPedido}";"${o.fechaHora}";"${o.cliente.nombre}";"${o.cliente.telefono}";"${o.cliente.distrito}";"${o.cliente.direccion}";"${o.metodoPago}";"${paidLabel}";"${o.subtotal.toFixed(2)}";"${o.costoEnvio.toFixed(2)}";"${o.total.toFixed(2)}";"${o.estado}";"${o.motorizadoAsignado || "N/A"}";"${receiptLabel}";"${incidentLabel}"\n`;
     });
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -309,12 +333,15 @@ export const StaffDashboardPage: React.FC = () => {
           <div className="kpi-executive-grid">
             <div className="kpi-exec-card card-revenue">
               <div className="kpi-top">
-                <span className="kpi-label">Ventas Brutas del Turno</span>
+                <span className="kpi-label">Ingresos Confirmados</span>
                 <span className="kpi-icon-bubble">💰</span>
               </div>
               <strong className="kpi-big-num">S/ {totalVentas.toFixed(2)}</strong>
               <div className="kpi-bottom-meta">
-                <span>Ticket promedio: <strong>S/ {ticketPromedio.toFixed(2)}</strong></span>
+                <span>Ticket prom: <strong>S/ {ticketPromedio.toFixed(2)}</strong></span>
+                {pendingCollectionTotal > 0 && (
+                  <span> · Por cobrar: <strong>S/ {pendingCollectionTotal.toFixed(2)}</strong></span>
+                )}
               </div>
             </div>
 
@@ -325,7 +352,10 @@ export const StaffDashboardPage: React.FC = () => {
               </div>
               <strong className="kpi-big-num">{orders.length} pedidos</strong>
               <div className="kpi-bottom-meta">
-                <span className="text-success">✅ {deliveredOrders.length} entregados</span>
+                <span className="text-success">✅ {paidOrders.length} cobrados</span>
+                {notDeliveredOrders.length > 0 && (
+                  <span className="text-danger"> · ⚠️ {notDeliveredOrders.length} no entregados</span>
+                )}
                 {canceledOrders.length > 0 && (
                   <span className="text-danger"> · {canceledOrders.length} cancelados</span>
                 )}
@@ -340,12 +370,15 @@ export const StaffDashboardPage: React.FC = () => {
               <strong className="kpi-big-num">{pedidosActivos} en curso</strong>
               <div className="kpi-bottom-meta">
                 <span>{countPreparacion} en fogón · {countCamino} en ruta</span>
+                {lostRevenueTotal > 0 && (
+                  <span> · Sin ingreso: S/ {lostRevenueTotal.toFixed(2)}</span>
+                )}
               </div>
             </div>
 
             <div className="kpi-exec-card card-cash">
               <div className="kpi-top">
-                <span className="kpi-label">Recaudación por Canal</span>
+                <span className="kpi-label">Recaudación Confirmada</span>
                 <span className="kpi-icon-bubble">💳</span>
               </div>
               <div className="kpi-channels-list">
@@ -497,7 +530,7 @@ export const StaffDashboardPage: React.FC = () => {
               {/* Filtro por estado */}
               <div className="audit-chips-filter">
                 <span className="filter-label">Estado:</span>
-                {(["TODOS", "PENDIENTE", "EN_PREPARACION", "LISTO_PARA_ENTREGA", "EN_CAMINO", "ENTREGADO", "CANCELADO"] as const).map(
+                {(["TODOS", "PENDIENTE", "EN_PREPARACION", "LISTO_PARA_ENTREGA", "EN_CAMINO", "ENTREGADO", "NO_ENTREGADO", "CANCELADO"] as const).map(
                   (st) => (
                     <button
                       key={st}
@@ -598,16 +631,40 @@ export const StaffDashboardPage: React.FC = () => {
 
                           {/* Pago */}
                           <td>
-                            <span className="payment-type-pill">
-                              {o.metodoPago}
-                            </span>
+                            <div className="audit-payment-cell">
+                              <span className="payment-type-pill">
+                                {o.metodoPago}
+                              </span>
+                              <small
+                                className={`pay-status-mini ${
+                                  isOrderPaidAndDelivered(o)
+                                    ? "is-paid"
+                                    : o.estado === "NO_ENTREGADO" || o.estado === "CANCELADO"
+                                    ? "is-void"
+                                    : "is-pending"
+                                }`}
+                              >
+                                {isOrderPaidAndDelivered(o)
+                                  ? "✅ Ingreso confirmado"
+                                  : o.estado === "NO_ENTREGADO" || o.estado === "CANCELADO"
+                                  ? "🚫 Sin ingreso"
+                                  : "⏳ Por cobrar"}
+                              </small>
+                            </div>
                           </td>
 
                           {/* Total */}
                           <td>
                             <strong className="order-total-amount">
-                              S/ {o.total.toFixed(2)}
+                              {o.estado === "NO_ENTREGADO" || o.estado === "CANCELADO"
+                                ? "S/ 0.00"
+                                : `S/ ${o.total.toFixed(2)}`}
                             </strong>
+                            {(o.estado === "NO_ENTREGADO" || o.estado === "CANCELADO") && (
+                              <small className="voided-orig-amount">
+                                Orig: S/ {o.total.toFixed(2)}
+                              </small>
+                            )}
                           </td>
 
                           {/* Estado */}
@@ -620,23 +677,62 @@ export const StaffDashboardPage: React.FC = () => {
                           {/* Auditor / Acción */}
                           <td className="auditor-cell">
                             <small className="audit-user">{lastEvent?.usuario || "Sistema"}</small>
-                            {lastEvent?.nota && (
-                              <span className="audit-note" title={lastEvent.nota}>
-                                {lastEvent.nota.slice(0, 32)}...
+                            {o.incidenciaEntrega ? (
+                              <span
+                                className="audit-note incident-note"
+                                title={`${o.incidenciaEntrega.motivo}: ${o.incidenciaEntrega.detalle}`}
+                              >
+                                ⚠️ {o.incidenciaEntrega.motivo}
                               </span>
+                            ) : (
+                              lastEvent?.nota && (
+                                <span className="audit-note" title={lastEvent.nota}>
+                                  {lastEvent.nota.slice(0, 32)}...
+                                </span>
+                              )
+                            )}
+                            {(o.incidenciaEntrega?.evidenciaFoto || o.evidenciaEntrega?.foto) && (
+                              <button
+                                type="button"
+                                className="btn-view-evidence-mini"
+                                onClick={() =>
+                                  setSelectedEvidencePreview({
+                                    title: `Evidencia Pedido #${o.idPedido}`,
+                                    image:
+                                      o.incidenciaEntrega?.evidenciaFoto ||
+                                      o.evidenciaEntrega?.foto ||
+                                      "",
+                                    detail: o.incidenciaEntrega
+                                      ? `${o.incidenciaEntrega.motivo} — ${o.incidenciaEntrega.detalle}`
+                                      : o.evidenciaEntrega?.nota
+                                  })
+                                }
+                              >
+                                📷 Ver evidencia
+                              </button>
                             )}
                           </td>
 
                           {/* Comprobante */}
                           <td style={{ textAlign: "center" }}>
-                            <button
-                              type="button"
-                              className="btn-audit-receipt"
-                              onClick={() => setSelectedOrderForReceipt(o)}
-                              title="Previsualizar e imprimir Boleta de Venta Electrónica oficial"
-                            >
-                              🧾 Boleta
-                            </button>
+                            {isOrderPaidAndDelivered(o) ? (
+                              <button
+                                type="button"
+                                className="btn-audit-receipt"
+                                onClick={() => setSelectedOrderForReceipt(o)}
+                                title="Previsualizar e imprimir Boleta de Venta Electrónica oficial"
+                              >
+                                🧾 Boleta
+                              </button>
+                            ) : o.estado === "NO_ENTREGADO" || o.estado === "CANCELADO" ? (
+                              <span className="receipt-void-tag" title="No se emite boleta por pedido no cobrado">
+                                🚫 Sin boleta
+                              </span>
+                            ) : (
+                              <span className="receipt-pending-tag" title="Se emitirá al confirmar entrega y pago">
+                                ⏳ Por emitir
+                              </span>
+                            )}
                           </td>
                         </tr>
                       );
@@ -855,7 +951,7 @@ export const StaffDashboardPage: React.FC = () => {
           <div className="section-intro">
             <h3>🛵 Panel de Entregas y Reparto a Domicilio</h3>
             <p>
-              Recoge el pedido en barra, pulsa <strong>"🚀 Iniciar Ruta"</strong> y al entregarlo en mano al cliente pulsa <strong>"✅ Confirmar Entrega Realizada"</strong>.
+              Recoge el pedido en barra, pulsa <strong>"🚀 Iniciar Ruta"</strong> y al llegar con el cliente confirma el cobro recibido (<strong>"✅ Confirmar Entrega y Pago"</strong>) o reporta una incidencia si no se concretó (<strong>"⚠️ No se pudo entregar"</strong>). El ingreso solo se registra cuando el pago es confirmado.
             </p>
           </div>
 
@@ -864,81 +960,78 @@ export const StaffDashboardPage: React.FC = () => {
               <div className="staff-empty-state">
                 <span className="state-icon">🛵</span>
                 <h4>No tienes pedidos asignados en este momento</h4>
-                <p>Todos los pedidos asignados a tu moto ya fueron entregados.</p>
+                <p>Todos los pedidos asignados a tu moto ya fueron procesados.</p>
               </div>
             ) : (
-              pedidosMotorizado.map((order) => (
-                <div key={order.idPedido} className="rider-card">
-                  <div className="rider-card-top">
-                    <span className="rider-order-id">Orden #{order.idPedido}</span>
-                    <span className={`badge-state state-${order.estado.toLowerCase()}`}>
-                      {order.estado === "LISTO_PARA_ENTREGA" ? "🥡 Listo en Local" : "🛵 En tu moto"}
-                    </span>
-                  </div>
-
-                  <div className="rider-delivery-target">
-                    <h4>📍 Dirección de Entrega:</h4>
-                    <p className="target-address">{order.cliente.direccion}</p>
-                    {order.cliente.referencia && (
-                      <p className="target-ref">Ref: {order.cliente.referencia}</p>
-                    )}
-                    <span className="target-zone">{order.cliente.distrito}</span>
-                  </div>
-
-                  <div className="rider-contact-row">
-                    <span>Cliente: <strong>{order.cliente.nombre}</strong></span>
-                    <a
-                      href={`tel:${order.cliente.telefono}`}
-                      className="call-client-btn"
-                    >
-                      📞 Llamar ({order.cliente.telefono})
-                    </a>
-                  </div>
-
-                  <div className="rider-payment-box">
-                    <span>Monto a cobrar:</span>
-                    <strong>S/ {order.total.toFixed(2)} ({order.metodoPago})</strong>
-                  </div>
-
-                  <div className="rider-actions">
-                    {order.estado === "LISTO_PARA_ENTREGA" ? (
-                      <button
-                        className="btn-action-primary"
-                        onClick={() => {
-                          const riderName = `${user.nombreCompleto} (Motorizado)`;
-                          updateOrderStatus(
-                            order.idPedido,
-                            "EN_CAMINO",
-                            riderName,
-                            "Motorizado recogió el pedido del restaurante y va en camino al domicilio"
-                          );
-                          triggerFeedback(`🚀 Pedido #${order.idPedido} puesto en ruta por ${riderName}`);
-                        }}
-                      >
-                        🚀 Iniciar Ruta de Entrega
-                      </button>
-                    ) : (
-                      <button
-                        className="btn-action-success"
-                        onClick={() => {
-                          const riderName = `${user.nombreCompleto} (Motorizado)`;
-                          updateOrderStatus(
-                            order.idPedido,
-                            "ENTREGADO",
-                            riderName,
-                            "Pedido entregado en mano al cliente y pago verificado"
-                          );
-                          triggerFeedback(`✅ Pedido #${order.idPedido} confirmado como ENTREGADO`);
-                        }}
-                      >
-                        ✅ Confirmar Entrega Realizada
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))
+              pedidosMotorizado.map((order) => {
+                const riderName = `${user.nombreCompleto} (Motorizado)`;
+                return (
+                  <RiderDeliveryCard
+                    key={order.idPedido}
+                    order={order}
+                    riderName={riderName}
+                    onStartRoute={(id) => {
+                      updateOrderStatus(
+                        id,
+                        "EN_CAMINO",
+                        riderName,
+                        "Motorizado recogió el pedido del restaurante y va en camino al domicilio"
+                      );
+                      triggerFeedback(`🚀 Pedido #${id} puesto en ruta por ${riderName}`);
+                    }}
+                    onConfirmPaidDelivery={(id, options) => {
+                      confirmOrderDeliveryAndPayment(id, riderName, options);
+                      triggerFeedback(`✅ Pedido #${id} entregado y pago confirmado en sistema`);
+                    }}
+                    onReportFailedDelivery={(id, data) => {
+                      reportFailedDelivery(id, riderName, data);
+                      triggerFeedback(`⚠️ Pedido #${id} reportado como NO ENTREGADO (sin cobro en caja)`);
+                    }}
+                  />
+                );
+              })
             )}
           </div>
+
+          {notDeliveredOrders.length > 0 && (
+            <div className="rider-incidents-history">
+              <h4>⚠️ Incidencias y Entregas Fallidas del Turno ({notDeliveredOrders.length})</h4>
+              <div className="incidents-list-grid">
+                {notDeliveredOrders.map((o) => (
+                  <div key={o.idPedido} className="incident-history-card">
+                    <div className="incident-card-head">
+                      <strong>Orden #{o.idPedido} · {o.cliente.nombre}</strong>
+                      <span className="badge-state state-no_entregado">NO ENTREGADO · S/ 0.00</span>
+                    </div>
+                    <p className="incident-reason-line">
+                      <strong>Motivo:</strong> {o.incidenciaEntrega?.motivo || "No especificado"}
+                    </p>
+                    {o.incidenciaEntrega?.detalle && (
+                      <p className="incident-detail-line">{o.incidenciaEntrega.detalle}</p>
+                    )}
+                    <div className="incident-meta-footer">
+                      <span>Monto no cobrado: S/ {o.total.toFixed(2)} ({o.metodoPago})</span>
+                      {o.incidenciaEntrega?.evidenciaFoto && (
+                        <button
+                          type="button"
+                          className="btn-view-evidence-mini"
+                          onClick={() =>
+                            setSelectedEvidencePreview({
+                              title: `Evidencia Pedido #${o.idPedido}`,
+                              image: o.incidenciaEntrega?.evidenciaFoto || "",
+                              detail: `${o.incidenciaEntrega?.motivo} — ${o.incidenciaEntrega?.detalle}`
+                            })
+                          }
+                        >
+                          📷 Ver evidencia
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -978,6 +1071,39 @@ export const StaffDashboardPage: React.FC = () => {
           isOpen={!!selectedOrderForReceipt}
           onClose={() => setSelectedOrderForReceipt(null)}
         />
+      )}
+
+      {/* Modal para visualizar foto de evidencia adjunta por el motorizado */}
+      {selectedEvidencePreview && (
+        <div
+          className="modal-overlay"
+          onClick={() => setSelectedEvidencePreview(null)}
+        >
+          <div
+            className="evidence-lightbox-dialog"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h3>📷 {selectedEvidencePreview.title}</h3>
+              <button
+                className="modal-close-btn"
+                onClick={() => setSelectedEvidencePreview(null)}
+              >
+                ✕
+              </button>
+            </div>
+            <div className="evidence-lightbox-body">
+              {selectedEvidencePreview.detail && (
+                <p className="evidence-lightbox-detail">{selectedEvidencePreview.detail}</p>
+              )}
+              <img
+                src={selectedEvidencePreview.image}
+                alt={selectedEvidencePreview.title}
+                className="evidence-lightbox-img"
+              />
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

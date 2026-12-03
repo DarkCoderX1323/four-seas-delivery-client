@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { isOrderPaidAndDelivered } from "../context/OrderContext";
 import type { Order } from "../context/OrderContext";
 
 interface DailyCashClosureModalProps {
@@ -52,30 +53,38 @@ export const DailyCashClosureModal: React.FC<DailyCashClosureModalProps> = ({
   });
   const serieCierre = `Z-${now.getFullYear()}${(now.getMonth() + 1).toString().padStart(2, "0")}${now.getDate().toString().padStart(2, "0")}-01`;
 
-  // Cálculos de liquidación
-  const nonCanceledOrders = orders.filter((o) => o.estado !== "CANCELADO");
+  // Cálculos de liquidación: SOLO ingresan pedidos entregados con pago confirmado por el motorizado
+  const paidDeliveredOrders = orders.filter(isOrderPaidAndDelivered);
+  const notDeliveredOrders = orders.filter((o) => o.estado === "NO_ENTREGADO");
   const canceledOrders = orders.filter((o) => o.estado === "CANCELADO");
-  const deliveredOrders = orders.filter((o) => o.estado === "ENTREGADO");
+  const inCourseOrders = orders.filter(
+    (o) =>
+      o.estado !== "ENTREGADO" &&
+      o.estado !== "CANCELADO" &&
+      o.estado !== "NO_ENTREGADO"
+  );
 
-  const totalVentas = nonCanceledOrders.reduce((sum, o) => sum + o.total, 0);
-  const subtotalNeto = nonCanceledOrders.reduce((sum, o) => sum + o.subtotal, 0);
-  const totalEnvios = nonCanceledOrders.reduce((sum, o) => sum + o.costoEnvio, 0);
+  const totalVentas = paidDeliveredOrders.reduce((sum, o) => sum + o.total, 0);
+  const subtotalNeto = paidDeliveredOrders.reduce((sum, o) => sum + o.subtotal, 0);
+  const totalEnvios = paidDeliveredOrders.reduce((sum, o) => sum + o.costoEnvio, 0);
+  const pendingTotal = inCourseOrders.reduce((sum, o) => sum + o.total, 0);
+  const notDeliveredTotal = notDeliveredOrders.reduce((sum, o) => sum + o.total, 0);
 
-  // Desglose fiscal SUNAT
+  // Desglose fiscal SUNAT (solo ingresos efectivamente cobrados)
   const baseGravada = subtotalNeto / 1.18;
   const igvTotal = subtotalNeto - baseGravada;
 
-  // Desglose por método de pago
-  const pedidosEfectivo = nonCanceledOrders.filter(
+  // Desglose por método de pago (solo entregas pagadas)
+  const pedidosEfectivo = paidDeliveredOrders.filter(
     (o) => o.metodoPago.toUpperCase().includes("EFECTIVO") || o.metodoPago.toUpperCase().includes("CONTRAENTREGA")
   );
-  const pedidosYapePlin = nonCanceledOrders.filter(
+  const pedidosYapePlin = paidDeliveredOrders.filter(
     (o) =>
       o.metodoPago.toUpperCase().includes("YAPE") ||
       o.metodoPago.toUpperCase().includes("PLIN") ||
       o.metodoPago.toUpperCase().includes("BILLETERA")
   );
-  const pedidosTarjeta = nonCanceledOrders.filter(
+  const pedidosTarjeta = paidDeliveredOrders.filter(
     (o) =>
       o.metodoPago.toUpperCase().includes("TARJETA") ||
       o.metodoPago.toUpperCase().includes("POS") ||
@@ -97,9 +106,9 @@ export const DailyCashClosureModal: React.FC<DailyCashClosureModalProps> = ({
     efectivoPorMotorizado[moto].pedidos.push(o);
   });
 
-  // Cálculo de diferencia de caja física
+  // Cálculo de diferencia de caja física (redondeado a 2 decimales)
   const efectivoContadoNum = parseFloat(efectivoFisicoInput) || 0;
-  const diferencia = efectivoContadoNum - totalEfectivo;
+  const diferencia = Math.round((efectivoContadoNum - totalEfectivo) * 100) / 100;
 
   // Exportar reporte a Excel/CSV con BOM UTF-8 y delimitador estándar
   const handleExportCSV = () => {
@@ -111,28 +120,36 @@ export const DailyCashClosureModal: React.FC<DailyCashClosureModalProps> = ({
     csv += `Responsable Auditor;${adminUser.nombreCompleto} (${adminUser.nombreUsuario})\n`;
     csv += "\n";
 
-    csv += "1. CONSOLIDADO FINANCIERO DEL DÍA\n";
+    csv += "1. CONSOLIDADO FINANCIERO DEL DÍA (SOLO ENTREGAS CON PAGO CONFIRMADO)\n";
     csv += "Concepto;Monto (S/);N° Transacciones\n";
-    csv += `Ventas Brutas Totales;${totalVentas.toFixed(2)};${nonCanceledOrders.length}\n`;
+    csv += `Ingresos Confirmados Totales;${totalVentas.toFixed(2)};${paidDeliveredOrders.length}\n`;
     csv += `Base Imponible Op. Gravada (18%);${baseGravada.toFixed(2)};-\n`;
     csv += `I.G.V. Total (18%);${igvTotal.toFixed(2)};-\n`;
     csv += `Cargos por Servicio de Delivery;${totalEnvios.toFixed(2)};-\n`;
     csv += `Efectivo Físico a Rendir;${totalEfectivo.toFixed(2)};${pedidosEfectivo.length}\n`;
     csv += `Billeteras Digitales (Yape / Plin);${totalYapePlin.toFixed(2)};${pedidosYapePlin.length}\n`;
     csv += `Tarjetas POS / Crédito / Débito;${totalTarjeta.toFixed(2)};${pedidosTarjeta.length}\n`;
+    csv += `Pedidos No Entregados (Sin Ingreso);${notDeliveredTotal.toFixed(2)};${notDeliveredOrders.length}\n`;
     csv += "\n";
 
     csv += "2. ARQUEO DE EFECTIVO POR REPARTIDOR DE DELIVERY\n";
-    csv += "Motorizado;Monto a Entregar (S/);Cantidad de Pedidos\n";
+    csv += "Motorizado;Monto a Entregar (S/);Cantidad de Pedidos Cobrados\n";
     Object.entries(efectivoPorMotorizado).forEach(([moto, data]) => {
       csv += `"${moto}";${data.total.toFixed(2)};${data.pedidos.length}\n`;
     });
     csv += "\n";
 
     csv += "3. AUDITORÍA DETALLADA DE TODOS LOS PEDIDOS\n";
-    csv += "ID Pedido;Hora;Cliente;Teléfono;Distrito;Dirección;Método Pago;Subtotal (S/);Envío (S/);Total (S/);Estado;Motorizado;Comprobante\n";
+    csv += "ID Pedido;Hora;Cliente;Teléfono;Distrito;Dirección;Método Pago;Pago Confirmado;Subtotal (S/);Envío (S/);Total (S/);Estado;Motorizado;Comprobante;Motivo No Entrega\n";
     orders.forEach((o) => {
-      csv += `"${o.idPedido}";"${o.fechaHora}";"${o.cliente.nombre}";"${o.cliente.telefono}";"${o.cliente.distrito}";"${o.cliente.direccion}";"${o.metodoPago}";"${o.subtotal.toFixed(2)}";"${o.costoEnvio.toFixed(2)}";"${o.total.toFixed(2)}";"${o.estado}";"${o.motorizadoAsignado || "N/A"}";"${o.comprobante?.idComprobante || "N/A"}"\n`;
+      const paidLabel = isOrderPaidAndDelivered(o) ? "SI" : "NO";
+      const incidentLabel = o.incidenciaEntrega
+        ? `${o.incidenciaEntrega.motivo}: ${o.incidenciaEntrega.detalle}`
+        : "";
+      const receiptLabel = isOrderPaidAndDelivered(o)
+        ? o.comprobante?.idComprobante || "EMITIDA"
+        : "NO EMITIDO";
+      csv += `"${o.idPedido}";"${o.fechaHora}";"${o.cliente.nombre}";"${o.cliente.telefono}";"${o.cliente.distrito}";"${o.cliente.direccion}";"${o.metodoPago}";"${paidLabel}";"${o.subtotal.toFixed(2)}";"${o.costoEnvio.toFixed(2)}";"${o.total.toFixed(2)}";"${o.estado}";"${o.motorizadoAsignado || "N/A"}";"${receiptLabel}";"${incidentLabel}"\n`;
     });
 
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -160,7 +177,7 @@ export const DailyCashClosureModal: React.FC<DailyCashClosureModalProps> = ({
       totalEfectivo,
       totalYapePlin,
       totalTarjeta,
-      totalPedidos: nonCanceledOrders.length,
+      totalPedidos: paidDeliveredOrders.length,
       efectivoContado: efectivoContadoNum,
       diferenciaCaja: diferencia,
       notas: closureNotes
@@ -233,30 +250,30 @@ export const DailyCashClosureModal: React.FC<DailyCashClosureModalProps> = ({
             <div className="closure-kpi-grid">
               <div className="closure-kpi-card highlight-main">
                 <span className="kpi-icon">💰</span>
-                <span className="kpi-title">Ventas Brutas del Turno</span>
+                <span className="kpi-title">Ingresos Cobrados del Turno</span>
                 <strong className="kpi-amount">S/ {totalVentas.toFixed(2)}</strong>
-                <span className="kpi-foot">{nonCanceledOrders.length} pedidos activos/entregados</span>
+                <span className="kpi-foot">{paidDeliveredOrders.length} pedidos entregados y pagados</span>
               </div>
 
               <div className="closure-kpi-card highlight-cash">
                 <span className="kpi-icon">💵</span>
                 <span className="kpi-title">Efectivo Físico en Caja</span>
                 <strong className="kpi-amount">S/ {totalEfectivo.toFixed(2)}</strong>
-                <span className="kpi-foot">{pedidosEfectivo.length} cobros en efectivo</span>
+                <span className="kpi-foot">{pedidosEfectivo.length} cobros en efectivo confirmados</span>
               </div>
 
               <div className="closure-kpi-card highlight-digital">
                 <span className="kpi-icon">📱</span>
                 <span className="kpi-title">Billeteras (Yape / Plin)</span>
                 <strong className="kpi-amount">S/ {totalYapePlin.toFixed(2)}</strong>
-                <span className="kpi-foot">{pedidosYapePlin.length} transferencias</span>
+                <span className="kpi-foot">{pedidosYapePlin.length} pagos confirmados</span>
               </div>
 
               <div className="closure-kpi-card highlight-card">
                 <span className="kpi-icon">💳</span>
                 <span className="kpi-title">Tarjetas POS</span>
                 <strong className="kpi-amount">S/ {totalTarjeta.toFixed(2)}</strong>
-                <span className="kpi-foot">{pedidosTarjeta.length} transacciones POS</span>
+                <span className="kpi-foot">{pedidosTarjeta.length} transacciones confirmadas</span>
               </div>
             </div>
 
@@ -264,7 +281,9 @@ export const DailyCashClosureModal: React.FC<DailyCashClosureModalProps> = ({
             <div className="cash-reconciliation-box">
               <div className="recon-header">
                 <h4>⚖️ Arqueo y Cuadre de Caja Física</h4>
-                <span className="recon-tip">Ingresa el dinero físico contado en gaveta para validar diferencias:</span>
+                <span className="recon-tip">
+                  Efectivo esperado (solo entregas pagadas en efectivo): <strong>S/ {totalEfectivo.toFixed(2)}</strong>
+                </span>
               </div>
 
               <div className="recon-form-row">
@@ -329,12 +348,20 @@ export const DailyCashClosureModal: React.FC<DailyCashClosureModalProps> = ({
               <div className="breakdown-card">
                 <h5>📦 Estado Operativo de Pedidos</h5>
                 <div className="breakdown-line">
-                  <span>✅ Entregados con éxito:</span>
-                  <strong>{deliveredOrders.length}</strong>
+                  <span>✅ Entregados y cobrados (suman a caja):</span>
+                  <strong>{paidDeliveredOrders.length}</strong>
                 </div>
                 <div className="breakdown-line">
-                  <span>🛵 En curso / Despacho:</span>
-                  <strong>{nonCanceledOrders.length - deliveredOrders.length}</strong>
+                  <span>🛵 En curso / Por cobrar (no suman):</span>
+                  <strong>
+                    {inCourseOrders.length} (S/ {pendingTotal.toFixed(2)})
+                  </strong>
+                </div>
+                <div className="breakdown-line">
+                  <span>⚠️ No entregados / Sin cobro (no suman):</span>
+                  <strong style={{ color: "var(--danger)" }}>
+                    {notDeliveredOrders.length} (S/ {notDeliveredTotal.toFixed(2)})
+                  </strong>
                 </div>
                 <div className="breakdown-line">
                   <span>✕ Pedidos Cancelados:</span>
@@ -415,6 +442,31 @@ export const DailyCashClosureModal: React.FC<DailyCashClosureModalProps> = ({
                 ))}
               </div>
             )}
+
+            {notDeliveredOrders.length > 0 && (
+              <div className="closure-incidents-box">
+                <h5>⚠️ Pedidos No Entregados / Rechazados en Ruta (S/ 0.00 en Caja)</h5>
+                <p className="incidents-subnote">
+                  Estos pedidos no fueron pagados por el cliente y quedan excluidos del arqueo de caja:
+                </p>
+                <ul className="closure-incidents-list">
+                  {notDeliveredOrders.map((o) => (
+                    <li key={o.idPedido}>
+                      <div>
+                        <strong>Orden #{o.idPedido}</strong> · {o.cliente.nombre} ({o.motorizadoAsignado || "Reparto"})
+                        <span className="incident-reason-tag">
+                          {o.incidenciaEntrega?.motivo || "No entregado"}
+                          {o.incidenciaEntrega?.detalle ? ` — ${o.incidenciaEntrega.detalle}` : ""}
+                        </span>
+                      </div>
+                      <span className="incident-void-amt">
+                        No cobrado: S/ {o.total.toFixed(2)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         )}
 
@@ -458,9 +510,15 @@ export const DailyCashClosureModal: React.FC<DailyCashClosureModalProps> = ({
                 </div>
                 <div className="thermal-divider-single">--------------------------------</div>
                 <div className="thermal-data-row thermal-total-row">
-                  <span>VENTA BRUTA TOTAL:</span>
+                  <span>INGRESO COBRADO TOTAL:</span>
                   <strong>S/ {totalVentas.toFixed(2)}</strong>
                 </div>
+                {notDeliveredOrders.length > 0 && (
+                  <div className="thermal-data-row">
+                    <span>NO ENTREGADOS (SIN COBRO):</span>
+                    <span>{notDeliveredOrders.length} ped. (S/ 0.00)</span>
+                  </div>
+                )}
                 <div className="thermal-divider-single">--------------------------------</div>
               </div>
 
@@ -489,7 +547,7 @@ export const DailyCashClosureModal: React.FC<DailyCashClosureModalProps> = ({
                     <span>S/ {d.total.toFixed(2)}</span>
                   </div>
                 ))}
-                {efectivoContadoNum > 0 && (
+                {efectivoFisicoInput !== "" && (
                   <>
                     <div className="thermal-divider-single">--------------------------------</div>
                     <div className="thermal-data-row">

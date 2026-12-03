@@ -6,23 +6,17 @@
 -- Initial relational schema
 -- ==========================================================
 
--- 1. CLIENTES
-CREATE TABLE cliente (
-    id_cliente BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    nombre VARCHAR(120) NOT NULL,
-    telefono VARCHAR(20) NOT NULL,
-    direccion VARCHAR(250) NOT NULL,
-
-    CONSTRAINT chk_cliente_nombre
-        CHECK (LENGTH(TRIM(nombre)) > 0)
-);
-
--- 2. USUARIOS
+-- 1. USUARIOS (Personal y Clientes)
 CREATE TABLE usuario (
     id_usuario BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    nombre_usuario VARCHAR(80) NOT NULL UNIQUE,
     nombre_completo VARCHAR(150) NOT NULL,
     rol VARCHAR(30) NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
+    activo BOOLEAN NOT NULL DEFAULT TRUE,
+
+    CONSTRAINT chk_usuario_username
+        CHECK (LENGTH(TRIM(nombre_usuario)) > 0),
 
     CONSTRAINT chk_usuario_nombre
         CHECK (LENGTH(TRIM(nombre_completo)) > 0),
@@ -32,8 +26,27 @@ CREATE TABLE usuario (
             'ADMINISTRADOR',
             'RECEPCION',
             'COCINA',
-            'MOTORIZADO'
+            'MOTORIZADO',
+            'CLIENTE'
         ))
+);
+
+-- 2. CLIENTES (Perfil de entrega vinculado al usuario)
+CREATE TABLE cliente (
+    id_cliente BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    id_usuario BIGINT UNIQUE,
+    nombre VARCHAR(120) NOT NULL,
+    telefono VARCHAR(20) NOT NULL,
+    direccion VARCHAR(250) NOT NULL,
+    distrito VARCHAR(100) NOT NULL DEFAULT 'San Isidro',
+
+    CONSTRAINT fk_cliente_usuario
+        FOREIGN KEY (id_usuario)
+        REFERENCES usuario(id_usuario)
+        ON DELETE SET NULL,
+
+    CONSTRAINT chk_cliente_nombre
+        CHECK (LENGTH(TRIM(nombre)) > 0)
 );
 
 -- 3. CATEGORIAS
@@ -52,6 +65,8 @@ CREATE TABLE producto (
     nombre VARCHAR(150) NOT NULL,
     precio NUMERIC(10,2) NOT NULL,
     disponible BOOLEAN NOT NULL DEFAULT TRUE,
+    descripcion VARCHAR(300),
+    imagen TEXT,
 
     CONSTRAINT fk_producto_categoria
         FOREIGN KEY (id_categoria)
@@ -85,6 +100,7 @@ CREATE TABLE pedido (
     id_pedido BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     id_cliente BIGINT NOT NULL,
     id_usuario BIGINT NOT NULL,
+    id_usuario_cliente BIGINT,
     id_motorizado BIGINT,
     id_zona BIGINT NOT NULL,
 
@@ -92,10 +108,23 @@ CREATE TABLE pedido (
     estado VARCHAR(30) NOT NULL DEFAULT 'PENDIENTE',
 
     direccion_entrega VARCHAR(250) NOT NULL,
+    referencia_entrega VARCHAR(250),
+    distrito_entrega VARCHAR(100) NOT NULL DEFAULT 'San Isidro',
+    subtotal NUMERIC(10,2) NOT NULL DEFAULT 0,
     costo_envio NUMERIC(10,2) NOT NULL DEFAULT 0,
     total NUMERIC(10,2) NOT NULL,
 
     metodo_pago VARCHAR(30) NOT NULL,
+    comentarios TEXT,
+
+    pago_confirmado BOOLEAN NOT NULL DEFAULT FALSE,
+    pago_confirmado_por VARCHAR(150),
+    fecha_pago_confirmado TIMESTAMPTZ,
+
+    motivo_no_entrega VARCHAR(200),
+    detalle_no_entrega TEXT,
+    evidencia_foto TEXT,
+    evidencia_nombre VARCHAR(255),
 
     CONSTRAINT fk_pedido_cliente
         FOREIGN KEY (id_cliente)
@@ -104,6 +133,11 @@ CREATE TABLE pedido (
 
     CONSTRAINT fk_pedido_usuario
         FOREIGN KEY (id_usuario)
+        REFERENCES usuario(id_usuario)
+        ON DELETE RESTRICT,
+
+    CONSTRAINT fk_pedido_usuario_cliente
+        FOREIGN KEY (id_usuario_cliente)
         REFERENCES usuario(id_usuario)
         ON DELETE RESTRICT,
 
@@ -124,6 +158,7 @@ CREATE TABLE pedido (
             'LISTO_PARA_ENTREGA',
             'EN_CAMINO',
             'ENTREGADO',
+            'NO_ENTREGADO',
             'CANCELADO'
         )),
 
@@ -173,10 +208,11 @@ CREATE TABLE detalle_pedido (
         )
 );
 
--- 8. COMPROBANTES INTERNOS
+-- 8. COMPROBANTES (Solo emitidos cuando el pago es confirmado)
 CREATE TABLE comprobante (
     id_comprobante BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     id_pedido BIGINT NOT NULL UNIQUE,
+    serie_numero VARCHAR(30) UNIQUE,
     fecha_emision TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     monto_total NUMERIC(10,2) NOT NULL,
 
@@ -197,6 +233,9 @@ CREATE TABLE pedido_estado_historial (
 
     estado_anterior VARCHAR(30),
     estado_nuevo VARCHAR(30) NOT NULL,
+    nota TEXT,
+    evidencia_foto TEXT,
+    evidencia_nombre VARCHAR(255),
     fecha_hora TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT fk_historial_pedido
@@ -216,6 +255,7 @@ CREATE TABLE pedido_estado_historial (
             'LISTO_PARA_ENTREGA',
             'EN_CAMINO',
             'ENTREGADO',
+            'NO_ENTREGADO',
             'CANCELADO'
         )),
 
@@ -228,6 +268,7 @@ CREATE TABLE pedido_estado_historial (
                 'LISTO_PARA_ENTREGA',
                 'EN_CAMINO',
                 'ENTREGADO',
+                'NO_ENTREGADO',
                 'CANCELADO'
             )
         ),
@@ -243,11 +284,17 @@ CREATE TABLE pedido_estado_historial (
 -- INDEXES
 -- ==========================================================
 
+CREATE INDEX idx_cliente_usuario
+    ON cliente(id_usuario);
+
 CREATE INDEX idx_pedido_cliente
     ON pedido(id_cliente);
 
 CREATE INDEX idx_pedido_usuario
     ON pedido(id_usuario);
+
+CREATE INDEX idx_pedido_usuario_cliente
+    ON pedido(id_usuario_cliente);
 
 CREATE INDEX idx_pedido_motorizado
     ON pedido(id_motorizado);

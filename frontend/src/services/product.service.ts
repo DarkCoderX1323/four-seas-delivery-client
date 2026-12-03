@@ -11,8 +11,31 @@ export interface Product {
   descripcion?: string;
 }
 
+export interface CreateProductInput {
+  nombre: string;
+  precio: string;
+  idCategoria?: string;
+  nuevaCategoria?: string;
+  descripcion?: string;
+  imagen?: string;
+  disponible?: boolean;
+}
+
 export const getProducts = async (categoryId?: string | number): Promise<Product[]> => {
   const params = categoryId ? { categoryId } : undefined;
   const response = await api.get("/api/products", { params });
+  return response.data.data;
+};
+
+export const createProduct = async (payload: CreateProductInput): Promise<Product> => {
+  const response = await api.post("/api/products", payload);
+  return response.data.data;
+};
+
+export const updateProduct = async (
+  idProducto: string,
+  payload: Partial<CreateProductInput>
+): Promise<Product> => {
+  const response = await api.patch(`/api/products/${idProducto}`, payload);
   return response.data.data;
 };
