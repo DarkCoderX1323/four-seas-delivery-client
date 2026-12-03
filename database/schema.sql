@@ -65,6 +65,8 @@ CREATE TABLE producto (
     nombre VARCHAR(150) NOT NULL,
     precio NUMERIC(10,2) NOT NULL,
     disponible BOOLEAN NOT NULL DEFAULT TRUE,
+    descripcion VARCHAR(300),
+    imagen TEXT,
 
     CONSTRAINT fk_producto_categoria
         FOREIGN KEY (id_categoria)

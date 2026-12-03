@@ -1,7 +1,11 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
-import type { Product } from "../services/product.service";
+import type { Product, CreateProductInput } from "../services/product.service";
 import type { Category } from "../services/category.service";
-import { getProducts } from "../services/product.service";
+import {
+  getProducts,
+  createProduct as createProductApi,
+  updateProduct as updateProductApi
+} from "../services/product.service";
 import { getCategories } from "../services/category.service";
 import { MOCK_PRODUCTS, MOCK_CATEGORIES } from "../services/mockData";
 
@@ -31,6 +35,12 @@ interface StoreContextType {
   toggleProductAvailability: (idProducto: string) => void;
   resetAllProductsAvailability: () => void;
   updateProductPrice: (idProducto: string, newPrice: string) => void;
+  addProduct: (input: CreateProductInput) => Promise<Product>;
+  updateProductDetails: (
+    idProducto: string,
+    updates: Partial<Pick<Product, "nombre" | "precio" | "descripcion" | "imagen" | "disponible" | "idCategoria" | "categoria">>
+  ) => void;
+  deleteProduct: (idProducto: string) => void;
   refreshCatalog: () => Promise<void>;
   outOfStockCount: number;
 
@@ -49,8 +59,21 @@ interface StoreContextType {
 const STORE_OPEN_KEY = "four_seas_store_open_status_v1";
 const STORE_REASON_KEY = "four_seas_store_closed_reason_v1";
 const STORE_PRODUCTS_KEY = "four_seas_products_stock_v1";
+const STORE_PRICES_KEY = "four_seas_products_prices_v1";
+const STORE_CUSTOM_PRODUCTS_KEY = "four_seas_custom_products_v1";
+const STORE_CUSTOM_CATEGORIES_KEY = "four_seas_custom_categories_v1";
+const STORE_DELETED_PRODUCTS_KEY = "four_seas_deleted_products_v1";
 const STORE_ZONES_KEY = "four_seas_delivery_zones_v2";
 const STORE_FREE_DELIVERY_KEY = "four_seas_free_delivery_v1";
+
+function readJsonStorage<T>(key: string, fallback: T): T {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved ? (JSON.parse(saved) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 const DEFAULT_ZONES: DeliveryZone[] = [
   { id: "1", nombre: "San Borja (Sede Principal)", tarifa: 4.0, tiempoEstimado: "25 - 35 min", pedidoMinimo: 20.0, activa: true },
@@ -148,6 +171,36 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     saveZones(DEFAULT_ZONES);
   };
 
+  const mergeCatalogWithLocalOverrides = (
+    baseCats: Category[],
+    baseProds: Product[]
+  ) => {
+    const customCats = readJsonStorage<Category[]>(STORE_CUSTOM_CATEGORIES_KEY, []);
+    const mergedCats = [...baseCats];
+    for (const c of customCats) {
+      if (!mergedCats.some((existing) => existing.nombre.toLowerCase() === c.nombre.toLowerCase())) {
+        mergedCats.push(c);
+      }
+    }
+
+    const customProds = readJsonStorage<Product[]>(STORE_CUSTOM_PRODUCTS_KEY, []);
+    const stockMap = readJsonStorage<Record<string, boolean>>(STORE_PRODUCTS_KEY, {});
+    const priceMap = readJsonStorage<Record<string, string>>(STORE_PRICES_KEY, {});
+    const deletedIds = new Set(readJsonStorage<string[]>(STORE_DELETED_PRODUCTS_KEY, []));
+
+    const combined = [...baseProds, ...customProds]
+      .filter((p) => !deletedIds.has(p.idProducto))
+      .map((p) => ({
+        ...p,
+        disponible:
+          stockMap[p.idProducto] !== undefined ? stockMap[p.idProducto] : p.disponible,
+        precio: priceMap[p.idProducto] !== undefined ? priceMap[p.idProducto] : p.precio
+      }));
+
+    setCategories(mergedCats);
+    setProducts(combined);
+  };
+
   const refreshCatalog = async () => {
     setLoading(true);
     try {
@@ -157,35 +210,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ]);
 
       if (Array.isArray(catsData) && Array.isArray(prodsData) && prodsData.length > 0) {
-        setCategories(catsData);
-        const savedStock = localStorage.getItem(STORE_PRODUCTS_KEY);
-        if (savedStock) {
-          const stockMap: Record<string, boolean> = JSON.parse(savedStock);
-          const merged = prodsData.map((p) => ({
-            ...p,
-            disponible: stockMap[p.idProducto] !== undefined ? stockMap[p.idProducto] : p.disponible
-          }));
-          setProducts(merged);
-        } else {
-          setProducts(prodsData);
-        }
+        mergeCatalogWithLocalOverrides(catsData, prodsData);
         setIsLiveApi(true);
       } else {
         throw new Error("Respuesta vacía");
       }
     } catch {
-      setCategories(MOCK_CATEGORIES);
-      const savedStock = localStorage.getItem(STORE_PRODUCTS_KEY);
-      if (savedStock) {
-        const stockMap: Record<string, boolean> = JSON.parse(savedStock);
-        const merged = MOCK_PRODUCTS.map((p) => ({
-          ...p,
-          disponible: stockMap[p.idProducto] !== undefined ? stockMap[p.idProducto] : p.disponible
-        }));
-        setProducts(merged);
-      } else {
-        setProducts(MOCK_PRODUCTS);
-      }
+      mergeCatalogWithLocalOverrides(MOCK_CATEGORIES, MOCK_PRODUCTS);
       setIsLiveApi(false);
     } finally {
       setLoading(false);
@@ -236,12 +267,148 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updateProductPrice = (idProducto: string, newPrice: string) => {
-    setProducts((prev) => {
-      const updated = prev.map((p) =>
-        p.idProducto === idProducto ? { ...p, precio: newPrice } : p
+    const priceMap = readJsonStorage<Record<string, string>>(STORE_PRICES_KEY, {});
+    priceMap[idProducto] = newPrice;
+    localStorage.setItem(STORE_PRICES_KEY, JSON.stringify(priceMap));
+
+    const customProds = readJsonStorage<Product[]>(STORE_CUSTOM_PRODUCTS_KEY, []);
+    const customUpdated = customProds.map((p) =>
+      p.idProducto === idProducto ? { ...p, precio: newPrice } : p
+    );
+    localStorage.setItem(STORE_CUSTOM_PRODUCTS_KEY, JSON.stringify(customUpdated));
+
+    setProducts((prev) =>
+      prev.map((p) => (p.idProducto === idProducto ? { ...p, precio: newPrice } : p))
+    );
+
+    if (isLiveApi && /^\d+$/.test(idProducto)) {
+      updateProductApi(idProducto, { precio: newPrice }).catch(() => {
+        // Fallback local ya persistido
+      });
+    }
+  };
+
+  const addProduct = async (input: CreateProductInput): Promise<Product> => {
+    const cleanName = input.nombre.trim();
+    const formattedPrice = Number(input.precio).toFixed(2);
+    const nuevaCatNombre = input.nuevaCategoria?.trim();
+
+    let resolvedCategoryId = input.idCategoria || categories[0]?.idCategoria || "1";
+    let resolvedCategoryName =
+      categories.find((c) => c.idCategoria === resolvedCategoryId)?.nombre || "Platos de fondo";
+
+    if (nuevaCatNombre) {
+      const existingCat = categories.find(
+        (c) => c.nombre.toLowerCase() === nuevaCatNombre.toLowerCase()
       );
-      return updated;
+      if (existingCat) {
+        resolvedCategoryId = existingCat.idCategoria;
+        resolvedCategoryName = existingCat.nombre;
+      } else {
+        const newCat: Category = {
+          idCategoria: `cat_${Date.now()}`,
+          nombre: nuevaCatNombre
+        };
+        resolvedCategoryId = newCat.idCategoria;
+        resolvedCategoryName = newCat.nombre;
+
+        const customCats = readJsonStorage<Category[]>(STORE_CUSTOM_CATEGORIES_KEY, []);
+        customCats.push(newCat);
+        localStorage.setItem(STORE_CUSTOM_CATEGORIES_KEY, JSON.stringify(customCats));
+        setCategories((prev) => [...prev, newCat]);
+      }
+    }
+
+    if (isLiveApi) {
+      try {
+        const createdFromApi = await createProductApi({
+          ...input,
+          nombre: cleanName,
+          precio: formattedPrice,
+          idCategoria: nuevaCatNombre ? undefined : resolvedCategoryId,
+          nuevaCategoria: nuevaCatNombre
+        });
+        await refreshCatalog();
+        return createdFromApi;
+      } catch {
+        // Fallback a guardado local si API falla
+      }
+    }
+
+    const newProduct: Product = {
+      idProducto: `custom_${Date.now()}`,
+      idCategoria: resolvedCategoryId,
+      categoria: resolvedCategoryName,
+      nombre: cleanName,
+      precio: formattedPrice,
+      disponible: input.disponible !== false,
+      imagen: input.imagen?.trim() || undefined,
+      descripcion: input.descripcion?.trim() || undefined
+    };
+
+    const customProds = readJsonStorage<Product[]>(STORE_CUSTOM_PRODUCTS_KEY, []);
+    customProds.unshift(newProduct);
+    localStorage.setItem(STORE_CUSTOM_PRODUCTS_KEY, JSON.stringify(customProds));
+
+    setProducts((prev) => {
+      const next = [newProduct, ...prev];
+      saveStockMap(next);
+      return next;
     });
+
+    return newProduct;
+  };
+
+  const updateProductDetails = (
+    idProducto: string,
+    updates: Partial<
+      Pick<
+        Product,
+        "nombre" | "precio" | "descripcion" | "imagen" | "disponible" | "idCategoria" | "categoria"
+      >
+    >
+  ) => {
+    const customProds = readJsonStorage<Product[]>(STORE_CUSTOM_PRODUCTS_KEY, []);
+    const updatedCustom = customProds.map((p) =>
+      p.idProducto === idProducto ? { ...p, ...updates } : p
+    );
+    localStorage.setItem(STORE_CUSTOM_PRODUCTS_KEY, JSON.stringify(updatedCustom));
+
+    if (updates.precio !== undefined) {
+      const priceMap = readJsonStorage<Record<string, string>>(STORE_PRICES_KEY, {});
+      priceMap[idProducto] = updates.precio;
+      localStorage.setItem(STORE_PRICES_KEY, JSON.stringify(priceMap));
+    }
+
+    setProducts((prev) => {
+      const next = prev.map((p) =>
+        p.idProducto === idProducto ? { ...p, ...updates } : p
+      );
+      saveStockMap(next);
+      return next;
+    });
+
+    if (isLiveApi && /^\d+$/.test(idProducto)) {
+      updateProductApi(idProducto, updates).catch(() => {
+        // Fallback local ya persistido
+      });
+    }
+  };
+
+  const deleteProduct = (idProducto: string) => {
+    const customProds = readJsonStorage<Product[]>(STORE_CUSTOM_PRODUCTS_KEY, []);
+    const filteredCustom = customProds.filter((p) => p.idProducto !== idProducto);
+    localStorage.setItem(STORE_CUSTOM_PRODUCTS_KEY, JSON.stringify(filteredCustom));
+
+    if (!idProducto.startsWith("custom_")) {
+      const deletedIds = readJsonStorage<string[]>(STORE_DELETED_PRODUCTS_KEY, []);
+      if (!deletedIds.includes(idProducto)) {
+        deletedIds.push(idProducto);
+        localStorage.setItem(STORE_DELETED_PRODUCTS_KEY, JSON.stringify(deletedIds));
+      }
+    }
+
+    setProducts((prev) => prev.filter((p) => p.idProducto !== idProducto));
   };
 
   const outOfStockCount = products.filter((p) => !p.disponible).length;
@@ -262,6 +429,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         toggleProductAvailability,
         resetAllProductsAvailability,
         updateProductPrice,
+        addProduct,
+        updateProductDetails,
+        deleteProduct,
         refreshCatalog,
         outOfStockCount,
         deliveryZones,
