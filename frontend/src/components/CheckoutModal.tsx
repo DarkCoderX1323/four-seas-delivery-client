@@ -33,6 +33,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   const [nombre, setNombre] = useState("");
   const [telefono, setTelefono] = useState("");
+  const [email, setEmail] = useState("");
   const [zonaId, setZonaId] = useState("");
   const [direccion, setDireccion] = useState("");
   const [referencia, setReferencia] = useState("");
@@ -73,6 +74,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       if (isAuthenticated && user) {
         setNombre(user.nombreCompleto);
         if (user.telefono) setTelefono(user.telefono);
+        if (user.email) setEmail(user.email);
         const resolvedAddress = user.direccion || currentAddress || "";
         if (resolvedAddress) setDireccion(resolvedAddress);
 
@@ -143,6 +145,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         cliente: {
           nombre: nombre.trim(),
           telefono: telefono.trim(),
+          email: email.trim() || undefined,
           direccion: direccion.trim(),
           referencia: referencia.trim() || undefined,
           distrito: currentZone.nombre
@@ -279,6 +282,17 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     placeholder="Ej. 987 654 321"
                     value={telefono}
                     onChange={(e) => setTelefono(e.target.value)}
+                  />
+                </div>
+
+                <div className="input-group">
+                  <label htmlFor="chk_email">Correo / Gmail (para enviarte la boleta)</label>
+                  <input
+                    id="chk_email"
+                    type="email"
+                    placeholder="Ej. tu_nombre@gmail.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
                   />
                 </div>
 

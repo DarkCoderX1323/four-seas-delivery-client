@@ -237,7 +237,7 @@ export const Header: React.FC<HeaderProps> = ({
                       className={`nav-tab-btn ${activeTab === "admin-users" ? "active" : ""}`}
                       onClick={() => onTabChange("admin-users")}
                     >
-                      👥 Personal BD
+                      👥 Clientes &amp; Personal
                     </button>
                     <button
                       className={`nav-tab-btn ${activeTab === "my-orders" ? "active" : ""}`}
@@ -395,8 +395,8 @@ export const Header: React.FC<HeaderProps> = ({
                             >
                               <span className="item-icon">👥</span>
                               <div className="item-text">
-                                <strong>Gestión de Usuarios BD</strong>
-                                <small>Crear y administrar accesos</small>
+                                <strong>Clientes, Trazabilidad &amp; BD</strong>
+                                <small>Conectados, ofertas WhatsApp y personal</small>
                               </div>
                             </button>
                           )}

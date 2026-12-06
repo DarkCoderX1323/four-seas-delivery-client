@@ -2,6 +2,7 @@ import {
   confirmOrderPaymentInDb,
   createOrderInDb,
   CreateOrderDbInput,
+  dispatchReceiptEmailInDb,
   findAllOrders,
   findOrderById,
   findOrdersByClientUser,
@@ -87,14 +88,54 @@ export const changeOrderStatus = async (
 export const confirmDeliveryAndPayment = async (
   idPedido: number,
   user: AuthenticatedUser,
-  options?: { nota?: string; evidenciaFoto?: string; evidenciaNombre?: string }
+  options?: {
+    nota?: string;
+    evidenciaFoto?: string;
+    evidenciaNombre?: string;
+    emailDestino?: string;
+  }
 ) => {
-  return await confirmOrderPaymentInDb(
+  const access = await getOrderForUser(idPedido, user);
+  if (access.status !== "ok") {
+    return access;
+  }
+
+  const updated = await confirmOrderPaymentInDb(
     idPedido,
     Number(user.idUsuario),
     `${user.nombreCompleto} (${user.rol})`,
     options
   );
+  return { status: "ok" as const, order: updated };
+};
+
+export const confirmAndSendReceiptEmail = async (
+  idPedido: number,
+  user: AuthenticatedUser,
+  emailDestino: string
+) => {
+  const cleanEmail = emailDestino.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new Error("El correo electrónico destino no es válido");
+  }
+
+  const access = await getOrderForUser(idPedido, user);
+  if (access.status !== "ok") {
+    return access;
+  }
+
+  if (access.order.estado === "CANCELADO" || access.order.estado === "NO_ENTREGADO") {
+    throw new Error("No se puede emitir ni enviar boleta de un pedido cancelado o no entregado");
+  }
+
+  const updated = await dispatchReceiptEmailInDb(
+    idPedido,
+    Number(user.idUsuario),
+    `${user.nombreCompleto} (${user.rol})`,
+    cleanEmail
+  );
+
+  return { status: "ok" as const, order: updated };
 };
 
 export const markOrderNotDelivered = async (

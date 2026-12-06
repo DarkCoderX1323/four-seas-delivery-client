@@ -11,15 +11,23 @@ CREATE TABLE usuario (
     id_usuario BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     nombre_usuario VARCHAR(80) NOT NULL UNIQUE,
     nombre_completo VARCHAR(150) NOT NULL,
+    email VARCHAR(160) UNIQUE,
+    auth_provider VARCHAR(20) NOT NULL DEFAULT 'LOCAL',
     rol VARCHAR(30) NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     activo BOOLEAN NOT NULL DEFAULT TRUE,
+    fecha_registro TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ultimo_acceso TIMESTAMPTZ,
+    ultima_actividad TIMESTAMPTZ,
 
     CONSTRAINT chk_usuario_username
         CHECK (LENGTH(TRIM(nombre_usuario)) > 0),
 
     CONSTRAINT chk_usuario_nombre
         CHECK (LENGTH(TRIM(nombre_completo)) > 0),
+
+    CONSTRAINT chk_usuario_provider
+        CHECK (auth_provider IN ('LOCAL', 'GMAIL')),
 
     CONSTRAINT chk_usuario_rol
         CHECK (rol IN (
@@ -36,6 +44,7 @@ CREATE TABLE cliente (
     id_cliente BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     id_usuario BIGINT UNIQUE,
     nombre VARCHAR(120) NOT NULL,
+    email VARCHAR(160),
     telefono VARCHAR(20) NOT NULL,
     direccion VARCHAR(250) NOT NULL,
     distrito VARCHAR(100) NOT NULL DEFAULT 'San Isidro',
@@ -110,6 +119,7 @@ CREATE TABLE pedido (
     direccion_entrega VARCHAR(250) NOT NULL,
     referencia_entrega VARCHAR(250),
     distrito_entrega VARCHAR(100) NOT NULL DEFAULT 'San Isidro',
+    email_cliente VARCHAR(160),
     subtotal NUMERIC(10,2) NOT NULL DEFAULT 0,
     costo_envio NUMERIC(10,2) NOT NULL DEFAULT 0,
     total NUMERIC(10,2) NOT NULL,
@@ -215,6 +225,10 @@ CREATE TABLE comprobante (
     serie_numero VARCHAR(30) UNIQUE,
     fecha_emision TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     monto_total NUMERIC(10,2) NOT NULL,
+    enviado_correo BOOLEAN NOT NULL DEFAULT FALSE,
+    correo_destino VARCHAR(160),
+    fecha_envio_correo TIMESTAMPTZ,
+    reenvios_correo INTEGER NOT NULL DEFAULT 0,
 
     CONSTRAINT fk_comprobante_pedido
         FOREIGN KEY (id_pedido)

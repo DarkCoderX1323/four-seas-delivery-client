@@ -2,6 +2,7 @@ import { Response } from "express";
 import { AuthenticatedRequest } from "../middleware/auth.middleware";
 import {
   changeOrderStatus,
+  confirmAndSendReceiptEmail,
   confirmDeliveryAndPayment,
   getOrderForUser,
   listOrdersForUser,
@@ -152,18 +153,22 @@ export const confirmOrderPaymentController = async (
       return res.status(400).json({ status: "error", message: "ID de pedido inválido" });
     }
 
-    const { nota, evidenciaFoto, evidenciaNombre } = req.body || {};
-    const updated = await confirmDeliveryAndPayment(idPedido, req.authUser, {
+    const { nota, evidenciaFoto, evidenciaNombre, emailDestino } = req.body || {};
+    const result = await confirmDeliveryAndPayment(idPedido, req.authUser, {
       nota: typeof nota === "string" ? nota : undefined,
       evidenciaFoto: typeof evidenciaFoto === "string" ? evidenciaFoto : undefined,
-      evidenciaNombre: typeof evidenciaNombre === "string" ? evidenciaNombre : undefined
+      evidenciaNombre: typeof evidenciaNombre === "string" ? evidenciaNombre : undefined,
+      emailDestino: typeof emailDestino === "string" ? emailDestino : undefined
     });
 
-    if (!updated) {
+    if (result.status === "not_found") {
       return res.status(404).json({ status: "error", message: "Pedido no encontrado" });
     }
+    if (result.status === "forbidden") {
+      return res.status(403).json({ status: "error", message: "No tienes acceso a este pedido" });
+    }
 
-    return res.status(200).json({ status: "success", data: updated });
+    return res.status(200).json({ status: "success", data: result.order });
   } catch (error) {
     console.error("Error confirming order payment:", error);
     return res.status(500).json({
@@ -209,6 +214,59 @@ export const reportFailedDeliveryController = async (
     return res.status(500).json({
       status: "error",
       message: "No se pudo registrar la incidencia"
+    });
+  }
+};
+
+export const sendReceiptEmailController = async (
+  req: AuthenticatedRequest,
+  res: Response
+) => {
+  try {
+    if (!req.authUser) {
+      return res.status(401).json({ status: "error", message: "No autenticado" });
+    }
+    const idPedido = Number(req.params.id);
+    if (!Number.isInteger(idPedido) || idPedido <= 0) {
+      return res.status(400).json({ status: "error", message: "ID de pedido inválido" });
+    }
+
+    const { emailDestino } = req.body || {};
+    if (typeof emailDestino !== "string" || !emailDestino.trim()) {
+      return res.status(400).json({
+        status: "error",
+        message: "El correo electrónico de destino es obligatorio"
+      });
+    }
+
+    const result = await confirmAndSendReceiptEmail(
+      idPedido,
+      req.authUser,
+      emailDestino
+    );
+
+    if (result.status === "not_found") {
+      return res.status(404).json({ status: "error", message: "Pedido no encontrado" });
+    }
+    if (result.status === "forbidden") {
+      return res.status(403).json({ status: "error", message: "No tienes acceso a este pedido" });
+    }
+
+    return res.status(200).json({
+      status: "success",
+      message: `Boleta enviada al correo ${emailDestino.trim().toLowerCase()}`,
+      data: result.order
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "No se pudo enviar la boleta";
+    if (message.includes("no es válido") || message.includes("no entregado")) {
+      return res.status(400).json({ status: "error", message });
+    }
+    console.error("Error sending receipt email:", error);
+    return res.status(500).json({
+      status: "error",
+      message: "No se pudo enviar la boleta al correo"
     });
   }
 };

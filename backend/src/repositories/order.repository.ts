@@ -13,6 +13,7 @@ export interface CreateOrderDbInput {
   cliente: {
     nombre: string;
     telefono: string;
+    email?: string;
     direccion: string;
     referencia?: string;
     distrito: string;
@@ -32,6 +33,7 @@ export interface OrderRecord {
   cliente: {
     nombre: string;
     telefono: string;
+    email?: string;
     direccion: string;
     referencia?: string;
     distrito: string;
@@ -64,6 +66,13 @@ export interface OrderRecord {
     fecha: string;
     montoTotal: number;
   };
+  boletaEmailEnvio?: {
+    enviada: boolean;
+    correoDestino: string;
+    fechaHora: string;
+    asunto: string;
+    reenvios: number;
+  };
   historialEstados: Array<{
     estado: string;
     fechaHora: string;
@@ -82,6 +91,7 @@ const mapOrderRows = async (whereClause: string, params: unknown[]): Promise<Ord
       u_cli.nombre_usuario AS "clienteUsuario",
       c.nombre AS "clienteNombre",
       c.telefono AS "clienteTelefono",
+      COALESCE(p.email_cliente, c.email, u_cli.email) AS "clienteEmail",
       p.direccion_entrega AS "direccionEntrega",
       p.referencia_entrega AS "referenciaEntrega",
       p.distrito_entrega AS "distritoEntrega",
@@ -101,7 +111,11 @@ const mapOrderRows = async (whereClause: string, params: unknown[]): Promise<Ord
       p.evidencia_nombre AS "evidenciaNombre",
       comp.serie_numero AS "serieComprobante",
       comp.fecha_emision AS "fechaComprobante",
-      comp.monto_total::float8 AS "montoComprobante"
+      comp.monto_total::float8 AS "montoComprobante",
+      comp.enviado_correo AS "boletaEnviadaCorreo",
+      comp.correo_destino AS "boletaCorreoDestino",
+      comp.fecha_envio_correo AS "boletaFechaEnvio",
+      comp.reenvios_correo AS "boletaReenvios"
     FROM public.pedido p
     JOIN public.cliente c ON c.id_cliente = p.id_cliente
     LEFT JOIN public.usuario u_cli ON u_cli.id_usuario = p.id_usuario_cliente
@@ -184,6 +198,7 @@ const mapOrderRows = async (whereClause: string, params: unknown[]): Promise<Ord
     cliente: {
       nombre: r.clienteNombre,
       telefono: r.clienteTelefono,
+      email: r.clienteEmail || undefined,
       direccion: r.direccionEntrega,
       referencia: r.referenciaEntrega || undefined,
       distrito: r.distritoEntrega
@@ -215,6 +230,18 @@ const mapOrderRows = async (whereClause: string, params: unknown[]): Promise<Ord
             idComprobante: r.serieComprobante,
             fecha: new Date(r.fechaComprobante).toLocaleDateString("es-PE"),
             montoTotal: Number(r.montoComprobante)
+          }
+        : undefined,
+    boletaEmailEnvio:
+      r.estado === "ENTREGADO" && r.pagoConfirmado && r.boletaEnviadaCorreo
+        ? {
+            enviada: Boolean(r.boletaEnviadaCorreo),
+            correoDestino: r.boletaCorreoDestino || r.clienteEmail || "",
+            fechaHora: r.boletaFechaEnvio
+              ? new Date(r.boletaFechaEnvio).toISOString()
+              : "",
+            asunto: `Boleta Electrónica ${r.serieComprobante} - Four Seas`,
+            reenvios: Number(r.boletaReenvios || 1)
           }
         : undefined,
     historialEstados: historyByOrder.get(r.idPedido) || []
@@ -255,10 +282,11 @@ export const createOrderInDb = async (
     if (existingClient.rows[0]) {
       idCliente = existingClient.rows[0].id_cliente;
       await client.query(
-        `UPDATE public.cliente SET nombre = $2, telefono = $3, direccion = $4, distrito = $5 WHERE id_cliente = $1;`,
+        `UPDATE public.cliente SET nombre = $2, email = COALESCE($3, email), telefono = $4, direccion = $5, distrito = $6 WHERE id_cliente = $1;`,
         [
           idCliente,
           data.cliente.nombre,
+          data.cliente.email || null,
           data.cliente.telefono,
           data.cliente.direccion,
           data.cliente.distrito
@@ -267,13 +295,14 @@ export const createOrderInDb = async (
     } else {
       const insertedClient = await client.query<{ id_cliente: number }>(
         `
-        INSERT INTO public.cliente (id_usuario, nombre, telefono, direccion, distrito)
-        VALUES ($1, $2, $3, $4, $5)
+        INSERT INTO public.cliente (id_usuario, nombre, email, telefono, direccion, distrito)
+        VALUES ($1, $2, $3, $4, $5, $6)
         RETURNING id_cliente;
         `,
         [
           data.idUsuarioCliente,
           data.cliente.nombre,
+          data.cliente.email || null,
           data.cliente.telefono,
           data.cliente.direccion,
           data.cliente.distrito
@@ -316,6 +345,7 @@ export const createOrderInDb = async (
         direccion_entrega,
         referencia_entrega,
         distrito_entrega,
+        email_cliente,
         subtotal,
         costo_envio,
         total,
@@ -323,7 +353,7 @@ export const createOrderInDb = async (
         comentarios,
         pago_confirmado
       )
-      VALUES ($1, $2, $2, $3, 'PENDIENTE', $4, $5, $6, $7, $8, $9, $10, $11, FALSE)
+      VALUES ($1, $2, $2, $3, 'PENDIENTE', $4, $5, $6, $7, $8, $9, $10, $11, $12, FALSE)
       RETURNING id_pedido;
       `,
       [
@@ -333,6 +363,7 @@ export const createOrderInDb = async (
         data.cliente.direccion,
         data.cliente.referencia || null,
         data.cliente.distrito,
+        data.cliente.email || null,
         data.subtotal,
         data.costoEnvio,
         data.total,
@@ -493,14 +524,24 @@ export const confirmOrderPaymentInDb = async (
   idPedido: number,
   idUsuarioActor: number,
   actorName: string,
-  options?: { nota?: string; evidenciaFoto?: string; evidenciaNombre?: string }
+  options?: {
+    nota?: string;
+    evidenciaFoto?: string;
+    evidenciaNombre?: string;
+    emailDestino?: string;
+  }
 ): Promise<OrderRecord | null> => {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
 
-    const currentRes = await client.query<{ estado: string; total: string }>(
-      `SELECT estado, total FROM public.pedido WHERE id_pedido = $1 FOR UPDATE;`,
+    const currentRes = await client.query<{
+      estado: string;
+      total: string;
+      email_cliente: string | null;
+      id_usuario_cliente: number | null;
+    }>(
+      `SELECT estado, total, email_cliente, id_usuario_cliente FROM public.pedido WHERE id_pedido = $1 FOR UPDATE;`,
       [idPedido]
     );
 
@@ -511,6 +552,15 @@ export const confirmOrderPaymentInDb = async (
 
     const estadoAnterior = currentRes.rows[0].estado;
     const total = Number(currentRes.rows[0].total);
+    let targetEmail = options?.emailDestino?.trim() || currentRes.rows[0].email_cliente || null;
+
+    if (!targetEmail && currentRes.rows[0].id_usuario_cliente) {
+      const userEmailRes = await client.query<{ email: string | null }>(
+        `SELECT email FROM public.usuario WHERE id_usuario = $1 LIMIT 1;`,
+        [currentRes.rows[0].id_usuario_cliente]
+      );
+      targetEmail = userEmailRes.rows[0]?.email || null;
+    }
 
     await client.query(
       `
@@ -520,6 +570,7 @@ export const confirmOrderPaymentInDb = async (
         pago_confirmado = TRUE,
         pago_confirmado_por = $2,
         fecha_pago_confirmado = CURRENT_TIMESTAMP,
+        email_cliente = COALESCE($5, email_cliente),
         evidencia_foto = COALESCE($3, evidencia_foto),
         evidencia_nombre = COALESCE($4, evidencia_nombre)
       WHERE id_pedido = $1;
@@ -528,21 +579,45 @@ export const confirmOrderPaymentInDb = async (
         idPedido,
         actorName,
         options?.evidenciaFoto || null,
-        options?.evidenciaNombre || null
+        options?.evidenciaNombre || null,
+        targetEmail
       ]
     );
 
     const serieNumero = `B001-${String(idPedido).padStart(6, "0")}`;
     await client.query(
       `
-      INSERT INTO public.comprobante (id_pedido, serie_numero, monto_total)
-      VALUES ($1, $2, $3)
-      ON CONFLICT (id_pedido) DO NOTHING;
+      INSERT INTO public.comprobante (
+        id_pedido,
+        serie_numero,
+        monto_total,
+        enviado_correo,
+        correo_destino,
+        fecha_envio_correo,
+        reenvios_correo
+      )
+      VALUES (
+        $1,
+        $2,
+        $3,
+        $4,
+        $5,
+        CASE WHEN $4 THEN CURRENT_TIMESTAMP ELSE NULL END,
+        CASE WHEN $4 THEN 1 ELSE 0 END
+      )
+      ON CONFLICT (id_pedido) DO UPDATE SET
+        enviado_correo = CASE WHEN $4 THEN TRUE ELSE public.comprobante.enviado_correo END,
+        correo_destino = COALESCE($5, public.comprobante.correo_destino),
+        fecha_envio_correo = CASE WHEN $4 THEN CURRENT_TIMESTAMP ELSE public.comprobante.fecha_envio_correo END,
+        reenvios_correo = CASE WHEN $4 THEN public.comprobante.reenvios_correo + 1 ELSE public.comprobante.reenvios_correo END;
       `,
-      [idPedido, serieNumero, total]
+      [idPedido, serieNumero, total, Boolean(targetEmail), targetEmail]
     );
 
     if (estadoAnterior !== "ENTREGADO") {
+      const defaultNote = targetEmail
+        ? `Entrega y pago confirmados (${serieNumero}) y boleta enviada a ${targetEmail}`
+        : `Entrega y pago confirmados (${serieNumero})`;
       await client.query(
         `
         INSERT INTO public.pedido_estado_historial (
@@ -560,7 +635,7 @@ export const confirmOrderPaymentInDb = async (
           idPedido,
           idUsuarioActor,
           estadoAnterior,
-          options?.nota || `Entrega y pago confirmados (${serieNumero})`,
+          options?.nota || defaultNote,
           options?.evidenciaFoto || null,
           options?.evidenciaNombre || null
         ]
@@ -575,6 +650,18 @@ export const confirmOrderPaymentInDb = async (
   } finally {
     client.release();
   }
+};
+
+export const dispatchReceiptEmailInDb = async (
+  idPedido: number,
+  idUsuarioActor: number,
+  actorName: string,
+  emailDestino: string
+): Promise<OrderRecord | null> => {
+  return await confirmOrderPaymentInDb(idPedido, idUsuarioActor, actorName, {
+    nota: `Boleta enviada al correo ${emailDestino}`,
+    emailDestino
+  });
 };
 
 export const reportFailedDeliveryInDb = async (

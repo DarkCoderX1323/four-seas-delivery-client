@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useStore } from "../context/StoreContext";
 
@@ -6,6 +6,7 @@ export const AuthModal: React.FC = () => {
   const {
     isAuthModalOpen,
     setIsAuthModalOpen,
+    completeAuthModalFlow,
     authModalTab,
     setAuthModalTab,
     authModalReason,
@@ -23,6 +24,7 @@ export const AuthModal: React.FC = () => {
   // Register inputs
   const [regNombre, setRegNombre] = useState("");
   const [regUsuario, setRegUsuario] = useState("");
+  const [regEmail, setRegEmail] = useState("");
   const [regTelefono, setRegTelefono] = useState("");
   const [regDireccion, setRegDireccion] = useState("");
   const [regDistrito, setRegDistrito] = useState("San Isidro");
@@ -30,24 +32,59 @@ export const AuthModal: React.FC = () => {
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
 
   if (!isAuthModalOpen) return null;
 
+  const clearTimer = () => {
+    if (closeTimerRef.current) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
   const handleClose = () => {
+    clearTimer();
+    setErrorMsg(null);
+    setSuccessMsg(null);
     setIsAuthModalOpen(false);
     setAuthModalReason(null);
+  };
+
+  const handleSuccessClose = (message: string) => {
+    setSuccessMsg(message);
+    clearTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      setSuccessMsg(null);
+      setErrorMsg(null);
+      setLoginPass("");
+      setRegPass("");
+      completeAuthModalFlow();
+    }, 950);
   };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setSuccessMsg(null);
     setLoading(true);
 
     const res = await login(loginUser, loginPass);
     setLoading(false);
     if (!res.success) {
       setErrorMsg(res.message || "Credenciales incorrectas.");
+      return;
     }
+    handleSuccessClose(res.message || "✅ ¡Inicio de sesión exitoso!");
   };
 
   const selectedDistrito = activeZones.some((z) => z.nombre === regDistrito)
@@ -57,11 +94,13 @@ export const AuthModal: React.FC = () => {
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setSuccessMsg(null);
     setLoading(true);
 
     const res = await register({
       nombreCompleto: regNombre,
-      nombreUsuario: regUsuario,
+      nombreUsuario: regUsuario.trim() || undefined,
+      email: regEmail,
       telefono: regTelefono,
       direccion: regDireccion,
       distrito: selectedDistrito,
@@ -71,7 +110,9 @@ export const AuthModal: React.FC = () => {
     setLoading(false);
     if (!res.success) {
       setErrorMsg(res.message || "Error al registrar la cuenta.");
+      return;
     }
+    handleSuccessClose(res.message || "✅ ¡Registro realizado con éxito!");
   };
 
   const setQuickUser = (user: string) => {
@@ -117,6 +158,7 @@ export const AuthModal: React.FC = () => {
             onClick={() => {
               setAuthModalTab("login");
               setErrorMsg(null);
+              setSuccessMsg(null);
             }}
           >
             Iniciar sesión
@@ -126,6 +168,7 @@ export const AuthModal: React.FC = () => {
             onClick={() => {
               setAuthModalTab("register");
               setErrorMsg(null);
+              setSuccessMsg(null);
             }}
           >
             Crear cuenta
@@ -134,16 +177,17 @@ export const AuthModal: React.FC = () => {
 
         <div className="auth-modal-body">
           {errorMsg && <div className="alert alert-error">{errorMsg}</div>}
+          {successMsg && <div className="alert alert-success">{successMsg}</div>}
 
           {authModalTab === "login" ? (
             <form onSubmit={handleLoginSubmit} className="auth-form">
               <div className="input-group">
-                <label htmlFor="login_user">Usuario o Correo *</label>
+                <label htmlFor="login_user">Usuario o Correo Gmail *</label>
                 <input
                   id="login_user"
                   type="text"
                   required
-                  placeholder="ej. cliente_frecuente o recepcion"
+                  placeholder="ej. tu_correo@gmail.com o camila_navarro"
                   value={loginUser}
                   onChange={(e) => setLoginUser(e.target.value)}
                   autoFocus
@@ -222,6 +266,19 @@ export const AuthModal: React.FC = () => {
           ) : (
             <form onSubmit={handleRegisterSubmit} className="auth-form">
               <div className="input-group">
+                <label htmlFor="reg_email">Correo electrónico / Gmail (para tus boletas) *</label>
+                <input
+                  id="reg_email"
+                  type="email"
+                  required
+                  placeholder="ej. tu_nombre@gmail.com"
+                  value={regEmail}
+                  onChange={(e) => setRegEmail(e.target.value)}
+                  autoFocus
+                />
+              </div>
+
+              <div className="input-group">
                 <label htmlFor="reg_name">Nombre completo *</label>
                 <input
                   id="reg_name"
@@ -230,17 +287,15 @@ export const AuthModal: React.FC = () => {
                   placeholder="Ej. Camila Navarro"
                   value={regNombre}
                   onChange={(e) => setRegNombre(e.target.value)}
-                  autoFocus
                 />
               </div>
 
               <div className="input-group">
-                <label htmlFor="reg_user">Nombre de usuario *</label>
+                <label htmlFor="reg_user">Nombre de usuario (opcional)</label>
                 <input
                   id="reg_user"
                   type="text"
-                  required
-                  placeholder="Ej. camila_navarro"
+                  placeholder="Si lo dejas vacío, se genera desde tu correo"
                   value={regUsuario}
                   onChange={(e) => setRegUsuario(e.target.value)}
                 />
@@ -298,7 +353,7 @@ export const AuthModal: React.FC = () => {
 
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || !!successMsg}
                 className="auth-primary-btn"
               >
                 {loading ? "Creando cuenta..." : "Crear mi cuenta y continuar"}

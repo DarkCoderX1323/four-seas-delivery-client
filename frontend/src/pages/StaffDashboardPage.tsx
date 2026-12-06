@@ -9,7 +9,15 @@ import { PaymentReceiptModal } from "../components/PaymentReceiptModal";
 import { RiderDeliveryCard } from "../components/RiderDeliveryCard";
 import { useStore } from "../context/StoreContext";
 
-export const StaffDashboardPage: React.FC = () => {
+interface StaffDashboardPageProps {
+  forcedArea?: "ADMINISTRADOR" | "RECEPCION" | "COCINA" | "MOTORIZADO";
+  embeddedInAdminLayout?: boolean;
+}
+
+export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
+  forcedArea,
+  embeddedInAdminLayout = false
+}) => {
   const {
     orders,
     updateOrderStatus,
@@ -117,7 +125,8 @@ export const StaffDashboardPage: React.FC = () => {
     );
   }
 
-  const activeArea = user.rol === "ADMINISTRADOR" ? adminSupervisedArea : user.rol;
+  const effectiveAdminArea = forcedArea ?? adminSupervisedArea;
+  const activeArea = user.rol === "ADMINISTRADOR" ? effectiveAdminArea : user.rol;
 
   // Métricas financieras: SOLO cuentan pedidos entregados con pago confirmado
   const paidOrders = orders.filter(isOrderPaidAndDelivered);
@@ -196,32 +205,143 @@ export const StaffDashboardPage: React.FC = () => {
         </div>
       )}
 
-      {/* =========================================================================
-          ENCABEZADO EMPRESARIAL / CENTRO DE MANDO (ESTILO UBER EATS / TOAST POS)
-          ========================================================================= */}
-      <header className="pro-command-header">
-        <div className="command-brand-block">
-          <div className="brand-crest">🏮</div>
-          <div className="brand-details">
-            <div className="brand-title-line">
-              <h2>FOUR SEAS INTERNATIONAL HOUSE</h2>
-              <span className="hq-tag">SEDE CENTRAL SAN MIGUEL</span>
+      {!embeddedInAdminLayout ? (
+        <>
+          {/* =========================================================================
+              ENCABEZADO EMPRESARIAL / CENTRO DE MANDO (ESTILO UBER EATS / TOAST POS)
+              ========================================================================= */}
+          <header className="pro-command-header">
+            <div className="command-brand-block">
+              <div className="brand-crest">🏮</div>
+              <div className="brand-details">
+                <div className="brand-title-line">
+                  <h2>FOUR SEAS INTERNATIONAL HOUSE</h2>
+                  <span className="hq-tag">SEDE CENTRAL SAN MIGUEL</span>
+                </div>
+                <p className="command-meta">
+                  Panel Operativo Central · Operador: <strong>{user.nombreCompleto}</strong> (
+                  <span className={`role-text-badge role-${user.rol.toLowerCase()}`}>{user.rol}</span>)
+                </p>
+              </div>
             </div>
-            <p className="command-meta">
-              Panel Operativo Central · Operador: <strong>{user.nombreCompleto}</strong> (
-              <span className={`role-text-badge role-${user.rol.toLowerCase()}`}>{user.rol}</span>)
-            </p>
-          </div>
-        </div>
 
-        {/* Acciones Rápidas del Restaurante */}
-        <div className="command-quick-actions">
-          {/* Switch de Tienda Abierta / Cerrada */}
-          <div className="store-live-switch-card">
-            <span className="switch-prelabel">ESTADO DE TIENDA:</span>
+            {/* Acciones Rápidas del Restaurante */}
+            <div className="command-quick-actions">
+              {/* Switch de Tienda Abierta / Cerrada */}
+              <div className="store-live-switch-card">
+                <span className="switch-prelabel">ESTADO DE TIENDA:</span>
+                <button
+                  type="button"
+                  className={`pro-store-toggle ${isStoreOpen ? "is-open" : "is-paused"}`}
+                  onClick={() => {
+                    if (user.rol === "ADMINISTRADOR") {
+                      toggleStoreOpen();
+                      triggerFeedback(isStoreOpen ? "🔴 Restaurante en PAUSA OPERATIVA" : "🟢 Restaurante ABIERTO");
+                    } else {
+                      triggerFeedback("🔒 Solo el Administrador puede modificar la apertura del restaurante.");
+                    }
+                  }}
+                  title={user.rol === "ADMINISTRADOR" ? "Clic para cambiar estado" : "Estado del restaurante"}
+                >
+                  <span className="pulse-dot"></span>
+                  <strong>{isStoreOpen ? "ABIERTO" : "EN PAUSA"}</strong>
+                </button>
+              </div>
+
+              {/* Botones de Gestión */}
+              <div className="command-buttons-cluster">
+                <button
+                  type="button"
+                  className={`pro-cmd-btn btn-cmd-stock ${outOfStockCount > 0 ? "has-soldout" : ""}`}
+                  onClick={() => setIsStockModalOpen(true)}
+                  title="Agotar o habilitar platos en 1 clic"
+                >
+                  <span>🥡 Stock &amp; Carta</span>
+                  <span className="cmd-badge">
+                    {outOfStockCount > 0 ? `${outOfStockCount} agotados` : "100% OK"}
+                  </span>
+                </button>
+
+                {user.rol === "ADMINISTRADOR" && (
+                  <>
+                    <button
+                      type="button"
+                      className="pro-cmd-btn btn-cmd-zones"
+                      onClick={() => setIsZonesModalOpen(true)}
+                      title="Configurar tarifas por distrito y fletes"
+                    >
+                      <span>📍 Zonas &amp; Fletes</span>
+                      <span className="cmd-badge">{deliveryZones.filter((z) => z.activa).length}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="pro-cmd-btn btn-cmd-cash"
+                      onClick={() => setIsClosureModalOpen(true)}
+                      title="Arqueo de caja y liquidación del día"
+                    >
+                      <span>💵 Cierre de Caja</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          </header>
+
+          {/* =========================================================================
+              SELECTOR DE ESTACIÓN OPERATIVA (EXCLUSIVO ADMINISTRADOR)
+              ========================================================================= */}
+          {user.rol === "ADMINISTRADOR" && (
+            <nav className="pro-station-nav-bar">
+              <div className="station-nav-title">
+                <span className="icon">🎛️</span>
+                <strong>Supervisar Estación de Trabajo:</strong>
+              </div>
+              <div className="station-nav-pills">
+                <button
+                  className={`station-pill ${adminSupervisedArea === "ADMINISTRADOR" ? "active" : ""}`}
+                  onClick={() => setAdminSupervisedArea("ADMINISTRADOR")}
+                >
+                  👑 Panel Ejecutivo &amp; Auditoría
+                </button>
+                <button
+                  className={`station-pill ${adminSupervisedArea === "RECEPCION" ? "active" : ""}`}
+                  onClick={() => setAdminSupervisedArea("RECEPCION")}
+                >
+                  🛎️ Recepción
+                  {pedidosRecepcion.length > 0 && (
+                    <span className="pill-alert-count count-amber">{pedidosRecepcion.length}</span>
+                  )}
+                </button>
+                <button
+                  className={`station-pill ${adminSupervisedArea === "COCINA" ? "active" : ""}`}
+                  onClick={() => setAdminSupervisedArea("COCINA")}
+                >
+                  🍳 Cocina Wok (KDS)
+                  {pedidosCocina.length > 0 && (
+                    <span className="pill-alert-count count-red">{pedidosCocina.length}</span>
+                  )}
+                </button>
+                <button
+                  className={`station-pill ${adminSupervisedArea === "MOTORIZADO" ? "active" : ""}`}
+                  onClick={() => setAdminSupervisedArea("MOTORIZADO")}
+                >
+                  🛵 Flota Repartidores
+                  {pedidosMotorizado.length > 0 && (
+                    <span className="pill-alert-count count-blue">{pedidosMotorizado.length}</span>
+                  )}
+                </button>
+              </div>
+            </nav>
+          )}
+        </>
+      ) : (
+        <div className="admin-quick-toolbar" aria-label="Herramientas rápidas operativas">
+          <div className="admin-quick-toolbar-left">
+            <span className="admin-toolbar-label">Control Operativo de Sede:</span>
             <button
               type="button"
-              className={`pro-store-toggle ${isStoreOpen ? "is-open" : "is-paused"}`}
+              className={`pro-store-toggle pro-store-toggle-compact ${isStoreOpen ? "is-open" : "is-paused"}`}
               onClick={() => {
                 if (user.rol === "ADMINISTRADOR") {
                   toggleStoreOpen();
@@ -230,23 +350,25 @@ export const StaffDashboardPage: React.FC = () => {
                   triggerFeedback("🔒 Solo el Administrador puede modificar la apertura del restaurante.");
                 }
               }}
-              title={user.rol === "ADMINISTRADOR" ? "Clic para cambiar estado" : "Estado del restaurante"}
+              title={
+                user.rol === "ADMINISTRADOR"
+                  ? "Clic para abrir o pausar la tienda"
+                  : "Estado de la tienda (solo lectura)"
+              }
             >
               <span className="pulse-dot"></span>
-              <strong>{isStoreOpen ? "ABIERTO" : "EN PAUSA"}</strong>
+              <strong>{isStoreOpen ? "TIENDA ABIERTA" : "EN PAUSA"}</strong>
             </button>
           </div>
 
-          {/* Botones de Gestión */}
-          <div className="command-buttons-cluster">
+          <div className="admin-quick-toolbar-actions">
             <button
               type="button"
-              className={`pro-cmd-btn btn-cmd-stock ${outOfStockCount > 0 ? "has-soldout" : ""}`}
+              className={`admin-tool-btn ${outOfStockCount > 0 ? "has-alert" : ""}`}
               onClick={() => setIsStockModalOpen(true)}
-              title="Agotar o habilitar platos en 1 clic"
             >
-              <span>🥡 Stock & Carta</span>
-              <span className="cmd-badge">
+              <span>🥡 Stock &amp; Carta</span>
+              <span className="admin-tool-badge">
                 {outOfStockCount > 0 ? `${outOfStockCount} agotados` : "100% OK"}
               </span>
             </button>
@@ -255,19 +377,17 @@ export const StaffDashboardPage: React.FC = () => {
               <>
                 <button
                   type="button"
-                  className="pro-cmd-btn btn-cmd-zones"
+                  className="admin-tool-btn"
                   onClick={() => setIsZonesModalOpen(true)}
-                  title="Configurar tarifas por distrito y fletes"
                 >
-                  <span>📍 Zonas & Fletes</span>
-                  <span className="cmd-badge">{deliveryZones.filter((z) => z.activa).length}</span>
+                  <span>📍 Zonas &amp; Fletes</span>
+                  <span className="admin-tool-badge">{deliveryZones.filter((z) => z.activa).length}</span>
                 </button>
 
                 <button
                   type="button"
-                  className="pro-cmd-btn btn-cmd-cash"
+                  className="admin-tool-btn admin-tool-btn-primary"
                   onClick={() => setIsClosureModalOpen(true)}
-                  title="Arqueo de caja y liquidación del día"
                 >
                   <span>💵 Cierre de Caja</span>
                 </button>
@@ -275,53 +395,6 @@ export const StaffDashboardPage: React.FC = () => {
             )}
           </div>
         </div>
-      </header>
-
-      {/* =========================================================================
-          SELECTOR DE ESTACIÓN OPERATIVA (EXCLUSIVO ADMINISTRADOR)
-          ========================================================================= */}
-      {user.rol === "ADMINISTRADOR" && (
-        <nav className="pro-station-nav-bar">
-          <div className="station-nav-title">
-            <span className="icon">🎛️</span>
-            <strong>Supervisar Estación de Trabajo:</strong>
-          </div>
-          <div className="station-nav-pills">
-            <button
-              className={`station-pill ${adminSupervisedArea === "ADMINISTRADOR" ? "active" : ""}`}
-              onClick={() => setAdminSupervisedArea("ADMINISTRADOR")}
-            >
-              👑 Panel Ejecutivo & Auditoría
-            </button>
-            <button
-              className={`station-pill ${adminSupervisedArea === "RECEPCION" ? "active" : ""}`}
-              onClick={() => setAdminSupervisedArea("RECEPCION")}
-            >
-              🛎️ Recepción
-              {pedidosRecepcion.length > 0 && (
-                <span className="pill-alert-count count-amber">{pedidosRecepcion.length}</span>
-              )}
-            </button>
-            <button
-              className={`station-pill ${adminSupervisedArea === "COCINA" ? "active" : ""}`}
-              onClick={() => setAdminSupervisedArea("COCINA")}
-            >
-              🍳 Cocina Wok (KDS)
-              {pedidosCocina.length > 0 && (
-                <span className="pill-alert-count count-red">{pedidosCocina.length}</span>
-              )}
-            </button>
-            <button
-              className={`station-pill ${adminSupervisedArea === "MOTORIZADO" ? "active" : ""}`}
-              onClick={() => setAdminSupervisedArea("MOTORIZADO")}
-            >
-              🛵 Flota Repartidores
-              {pedidosMotorizado.length > 0 && (
-                <span className="pill-alert-count count-blue">{pedidosMotorizado.length}</span>
-              )}
-            </button>
-          </div>
-        </nav>
       )}
 
       {/* =========================================================================

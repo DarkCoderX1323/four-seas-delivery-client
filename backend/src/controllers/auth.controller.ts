@@ -3,7 +3,9 @@ import { AuthenticatedRequest } from "../middleware/auth.middleware";
 import {
   editAccountProfile,
   getAccountProfile,
+  getClientsAnalytics,
   loginAccount,
+  pingUserSession,
   registerClientAccount
 } from "../services/auth.service";
 
@@ -15,6 +17,8 @@ export const registerController = async (
     const {
       nombreUsuario,
       nombreCompleto,
+      email,
+      authProvider,
       password,
       telefono,
       direccion,
@@ -22,8 +26,8 @@ export const registerController = async (
     } = req.body;
 
     if (
-      typeof nombreUsuario !== "string" ||
       typeof nombreCompleto !== "string" ||
+      typeof email !== "string" ||
       typeof password !== "string"
     ) {
       return res.status(400).json({
@@ -33,8 +37,10 @@ export const registerController = async (
     }
 
     const result = await registerClientAccount({
-      nombreUsuario,
+      nombreUsuario: typeof nombreUsuario === "string" ? nombreUsuario : undefined,
       nombreCompleto,
+      email,
+      authProvider: authProvider === "GMAIL" ? "GMAIL" : "LOCAL",
       password,
       telefono: typeof telefono === "string" ? telefono : undefined,
       direccion: typeof direccion === "string" ? direccion : undefined,
@@ -43,6 +49,7 @@ export const registerController = async (
 
     return res.status(201).json({
       status: "success",
+      message: result.message,
       data: result
     });
   } catch (error) {
@@ -51,7 +58,12 @@ export const registerController = async (
     if (message.includes("ya está registrado")) {
       return res.status(409).json({ status: "error", message });
     }
-    if (message.includes("obligatorios") || message.includes("6 caracteres")) {
+    if (
+      message.includes("obligatorios") ||
+      message.includes("6 caracteres") ||
+      message.includes("válido") ||
+      message.includes("@gmail.com")
+    ) {
       return res.status(400).json({ status: "error", message });
     }
     console.error("Error registering client:", error);
@@ -78,6 +90,7 @@ export const loginController = async (
     const result = await loginAccount({ nombreUsuario, password });
     return res.status(200).json({
       status: "success",
+      message: result.message,
       data: result
     });
   } catch (error) {
@@ -124,7 +137,7 @@ export const updateProfileController = async (
     if (!req.authUser) {
       return res.status(401).json({ status: "error", message: "No autenticado" });
     }
-    const { nombreCompleto, telefono, direccion, distrito } = req.body;
+    const { nombreCompleto, email, telefono, direccion, distrito } = req.body;
     if (typeof nombreCompleto !== "string" || !nombreCompleto.trim()) {
       return res.status(400).json({
         status: "error",
@@ -134,6 +147,7 @@ export const updateProfileController = async (
 
     const updated = await editAccountProfile(Number(req.authUser.idUsuario), {
       nombreCompleto,
+      email: typeof email === "string" ? email : undefined,
       telefono: typeof telefono === "string" ? telefono : undefined,
       direccion: typeof direccion === "string" ? direccion : undefined,
       distrito: typeof distrito === "string" ? distrito : undefined
@@ -145,6 +159,42 @@ export const updateProfileController = async (
     return res.status(500).json({
       status: "error",
       message: "No se pudo actualizar el perfil"
+    });
+  }
+};
+
+export const pingSessionController = async (
+  req: AuthenticatedRequest,
+  res: Response
+) => {
+  try {
+    if (!req.authUser) {
+      return res.status(401).json({ status: "error", message: "No autenticado" });
+    }
+    await pingUserSession(Number(req.authUser.idUsuario));
+    return res.status(200).json({ status: "success" });
+  } catch (error) {
+    console.error("Error updating session ping:", error);
+    return res.status(500).json({ status: "error", message: "No se pudo actualizar actividad" });
+  }
+};
+
+export const clientsAnalyticsController = async (
+  _req: AuthenticatedRequest,
+  res: Response
+) => {
+  try {
+    const data = await getClientsAnalytics();
+    return res.status(200).json({
+      status: "success",
+      total: data.length,
+      data
+    });
+  } catch (error) {
+    console.error("Error fetching clients analytics:", error);
+    return res.status(500).json({
+      status: "error",
+      message: "No se pudo consultar la trazabilidad de clientes"
     });
   }
 };

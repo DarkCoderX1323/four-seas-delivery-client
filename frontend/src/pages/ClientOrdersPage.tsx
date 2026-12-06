@@ -17,7 +17,12 @@ export const ClientOrdersPage: React.FC<ClientOrdersPageProps> = ({
   onBackToMenu,
   onGoToStaff
 }) => {
-  const { orders, activeOrderId, setActiveOrderId } = useOrders();
+  const {
+    orders,
+    activeOrderId,
+    setActiveOrderId,
+    confirmClientPaymentAndEmailBoleta
+  } = useOrders();
   const { user, isAuthenticated, setIsAuthModalOpen, setAuthModalTab } = useAuth();
 
   // Filtrado estricto: cada cliente solo visualiza sus propios pedidos
@@ -31,11 +36,40 @@ export const ClientOrdersPage: React.FC<ClientOrdersPageProps> = ({
   );
 
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
+  const [emailInputs, setEmailInputs] = useState<Record<number, string>>({});
+  const [emailFeedback, setEmailFeedback] = useState<{
+    orderId: number;
+    success: boolean;
+    message: string;
+  } | null>(null);
 
   const selectedOrder =
     visibleOrders.find((o) => o.idPedido === selectedOrderId) ||
     visibleOrders.find((o) => o.idPedido === activeOrderId) ||
     visibleOrders[0];
+
+  const currentEmailValue = selectedOrder
+    ? emailInputs[selectedOrder.idPedido] ??
+      selectedOrder.cliente.email ??
+      user?.email ??
+      ""
+    : "";
+
+  const handleConfirmAndSendBoleta = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedOrder) return;
+    const actorName = `${user?.nombreCompleto || selectedOrder.cliente.nombre} (Cliente)`;
+    const res = confirmClientPaymentAndEmailBoleta(
+      selectedOrder.idPedido,
+      actorName,
+      currentEmailValue
+    );
+    setEmailFeedback({
+      orderId: selectedOrder.idPedido,
+      success: res.success,
+      message: res.message
+    });
+  };
 
   const STATUS_STEPS: Array<{ key: OrderStatus; label: string; icon: string }> = [
     { key: "PENDIENTE", label: "1. Recibido", icon: "📝" },
@@ -246,6 +280,34 @@ export const ClientOrdersPage: React.FC<ClientOrdersPageProps> = ({
                   </div>
                 </div>
               )}
+
+              {selectedOrder.estado === "EN_CAMINO" && (
+                <form className="client-confirm-pay-banner" onSubmit={handleConfirmAndSendBoleta}>
+                  <div className="confirm-pay-text">
+                    <strong>🛵 ¿Ya culminó la entrega y realizaste el pago?</strong>
+                    <p>
+                      Confirma aquí tu pago para emitir tu Boleta de Venta Electrónica y enviarla automáticamente a tu correo.
+                    </p>
+                  </div>
+                  <div className="confirm-pay-controls">
+                    <input
+                      type="email"
+                      required
+                      placeholder="tu_correo@gmail.com"
+                      value={currentEmailValue}
+                      onChange={(e) =>
+                        setEmailInputs((prev) => ({
+                          ...prev,
+                          [selectedOrder.idPedido]: e.target.value
+                        }))
+                      }
+                    />
+                    <button type="submit" className="btn-confirm-client-pay">
+                      ✅ Confirmar Pago y Enviar Boleta
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
 
             {/* Dos columnas de información: Historial en tiempo real y Datos del pedido */}
@@ -316,6 +378,12 @@ export const ClientOrdersPage: React.FC<ClientOrdersPageProps> = ({
                     <span>Método de pago:</span>
                     <strong>{selectedOrder.metodoPago}</strong>
                   </div>
+                  {selectedOrder.cliente.email && (
+                    <div className="r-row">
+                      <span>Correo boleta:</span>
+                      <strong>{selectedOrder.cliente.email}</strong>
+                    </div>
+                  )}
                   <div className="r-row">
                     <span>Estado de cobro:</span>
                     <strong>
@@ -362,30 +430,82 @@ export const ClientOrdersPage: React.FC<ClientOrdersPageProps> = ({
                 </div>
 
                 {isOrderPaidAndDelivered(selectedOrder) ? (
-                  <div className="receipt-print-actions">
-                    <button
-                      className="btn-open-ticket"
-                      onClick={() => setIsReceiptModalOpen(true)}
-                    >
-                      🧾 Ver Boleta Electrónica
-                    </button>
-                    <button
-                      className="print-ticket-btn"
-                      onClick={() => {
-                        setIsReceiptModalOpen(true);
-                        setTimeout(() => {
-                          window.print();
-                        }, 200);
-                      }}
-                    >
-                      🖨️ Imprimir Boleta
-                    </button>
-                  </div>
+                  <>
+                    <div className="boleta-email-dispatch-box">
+                      {selectedOrder.boletaEmailEnvio?.enviada ? (
+                        <div className="email-sent-badge">
+                          <strong>
+                            📧 Boleta {selectedOrder.comprobante?.idComprobante} enviada a{" "}
+                            {selectedOrder.boletaEmailEnvio.correoDestino}
+                          </strong>
+                          <small>
+                            Enviado a las {selectedOrder.boletaEmailEnvio.fechaHora} · Total envíos:{" "}
+                            {selectedOrder.boletaEmailEnvio.reenvios}
+                          </small>
+                        </div>
+                      ) : (
+                        <div className="email-pending-badge">
+                          <strong>📧 Envía o reenvía tu Boleta Electrónica a tu correo</strong>
+                        </div>
+                      )}
+
+                      <form className="email-resend-form" onSubmit={handleConfirmAndSendBoleta}>
+                        <input
+                          type="email"
+                          required
+                          placeholder="tu_correo@gmail.com"
+                          value={currentEmailValue}
+                          onChange={(e) =>
+                            setEmailInputs((prev) => ({
+                              ...prev,
+                              [selectedOrder.idPedido]: e.target.value
+                            }))
+                          }
+                        />
+                        <button type="submit" className="btn-resend-boleta">
+                          {!selectedOrder.clienteConfirmadoPago
+                            ? "✅ Confirmar Pago y Enviar Boleta"
+                            : "📨 Reenviar Boleta al Correo"}
+                        </button>
+                      </form>
+
+                      {emailFeedback && emailFeedback.orderId === selectedOrder.idPedido && (
+                        <div
+                          className={`alert ${
+                            emailFeedback.success ? "alert-success" : "alert-error"
+                          }`}
+                          style={{ marginTop: "0.55rem", marginBottom: 0 }}
+                        >
+                          {emailFeedback.message}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="receipt-print-actions">
+                      <button
+                        className="btn-open-ticket"
+                        onClick={() => setIsReceiptModalOpen(true)}
+                      >
+                        🧾 Ver Boleta Electrónica
+                      </button>
+                      <button
+                        className="print-ticket-btn"
+                        onClick={() => {
+                          setIsReceiptModalOpen(true);
+                          setTimeout(() => {
+                            window.print();
+                          }, 200);
+                        }}
+                      >
+                        🖨️ Imprimir Boleta
+                      </button>
+                    </div>
+                  </>
                 ) : (
                   <div className="receipt-unissued-notice">
                     {selectedOrder.estado === "NO_ENTREGADO" || selectedOrder.estado === "CANCELADO"
                       ? "🚫 No se emitió Boleta de Venta Electrónica porque el pedido no fue entregado ni pagado."
-                      : "⏳ La Boleta de Venta Electrónica se emitirá al confirmarse la entrega y el pago."}
+                      : "⏳ La Boleta de Venta Electrónica se emitirá y enviará a tu correo al confirmarse la entrega y el pago."}
                   </div>
                 )}
               </div>
