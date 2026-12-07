@@ -130,7 +130,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
     setIsSubmitting(true);
 
-    setTimeout(() => {
+    setTimeout(async () => {
       const ownerId =
         isAuthenticated && user ? user.id : `guest_${Date.now()}`;
       const ownerUsername =
@@ -138,40 +138,45 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           ? user.nombreUsuario.trim().toLowerCase()
           : ownerId;
 
-      // Registrar el pedido en el OrderContext centralizado vinculado al cliente
-      const created = createOrder({
-        clienteId: ownerId,
-        clienteUsuario: ownerUsername,
-        cliente: {
-          nombre: nombre.trim(),
-          telefono: telefono.trim(),
-          email: email.trim() || undefined,
-          direccion: direccion.trim(),
-          referencia: referencia.trim() || undefined,
-          distrito: currentZone.nombre
-        },
-        items: cart.map((item) => ({
-          idProducto: item.product.idProducto,
-          nombre: item.product.nombre,
-          precio: parseFloat(item.product.precio) || 0,
-          cantidad: item.quantity,
-          observaciones: item.notes
-        })),
-        subtotal,
-        costoEnvio,
-        total: grandTotal,
-        metodoPago,
-        montoEfectivo: metodoPago === "EFECTIVO" ? montoEfectivo : undefined,
-        comentarios: comentarios.trim() || undefined
-      });
+      try {
+        // Registrar el pedido en el OrderContext centralizado vinculado al cliente
+        const created = await createOrder({
+          clienteId: ownerId,
+          clienteUsuario: ownerUsername,
+          cliente: {
+            nombre: nombre.trim(),
+            telefono: telefono.trim(),
+            email: email.trim() || undefined,
+            direccion: direccion.trim(),
+            referencia: referencia.trim() || undefined,
+            distrito: currentZone.nombre
+          },
+          items: cart.map((item) => ({
+            idProducto: item.product.idProducto,
+            nombre: item.product.nombre,
+            precio: parseFloat(item.product.precio) || 0,
+            cantidad: item.quantity,
+            observaciones: item.notes
+          })),
+          subtotal,
+          costoEnvio,
+          total: grandTotal,
+          metodoPago,
+          montoEfectivo: metodoPago === "EFECTIVO" ? montoEfectivo : undefined,
+          comentarios: comentarios.trim() || undefined
+        });
 
-      setConfirmedId(created.idPedido);
-      setConfirmedTotal(created.total);
-      clearCart();
-      setIsSubmitting(false);
+        setConfirmedId(created.idPedido);
+        setConfirmedTotal(created.total);
+        clearCart();
 
-      if (onOrderCreated) {
-        onOrderCreated(created.idPedido);
+        if (onOrderCreated) {
+          onOrderCreated(created.idPedido);
+        }
+      } catch {
+        alert("No se pudo registrar tu pedido en el servidor. Inténtalo nuevamente.");
+      } finally {
+        setIsSubmitting(false);
       }
     }, 600);
   };

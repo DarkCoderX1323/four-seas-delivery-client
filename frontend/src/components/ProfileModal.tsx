@@ -30,10 +30,10 @@ const ProfileModalForm: React.FC<ProfileModalFormProps> = ({ user, onClose }) =>
     ? distrito
     : activeZones[0]?.nombre || distrito;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    const res = updateProfile({
+    const res = await updateProfile({
       nombreCompleto,
       email,
       telefono,

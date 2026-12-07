@@ -55,11 +55,11 @@ export const ClientOrdersPage: React.FC<ClientOrdersPageProps> = ({
       ""
     : "";
 
-  const handleConfirmAndSendBoleta = (e: React.FormEvent) => {
+  const handleConfirmAndSendBoleta = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedOrder) return;
     const actorName = `${user?.nombreCompleto || selectedOrder.cliente.nombre} (Cliente)`;
-    const res = confirmClientPaymentAndEmailBoleta(
+    const res = await confirmClientPaymentAndEmailBoleta(
       selectedOrder.idPedido,
       actorName,
       currentEmailValue

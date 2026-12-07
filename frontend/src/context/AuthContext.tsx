@@ -1,4 +1,18 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import {
+  extractApiErrorMessage,
+  getStoredAuthToken,
+  isBackendUnavailableError,
+  setStoredAuthToken
+} from "../services/api";
+import {
+  getClientsAnalyticsApi,
+  loginAccountApi,
+  mapBackendProfileToAuthUser,
+  pingSessionApi,
+  registerClientApi,
+  updateMyProfileApi
+} from "../services/auth.service";
 
 export type UserRole = "CLIENTE" | "ADMINISTRADOR" | "RECEPCION" | "COCINA" | "MOTORIZADO";
 export type AuthProviderKind = "LOCAL" | "GMAIL";
@@ -55,7 +69,7 @@ export interface AuthContextType {
     telefono?: string;
     direccion?: string;
     distrito?: string;
-  }) => { success: boolean; message?: string };
+  }) => Promise<{ success: boolean; message?: string }>;
   logout: () => void;
   isAuthModalOpen: boolean;
   setIsAuthModalOpen: (open: boolean) => void;
@@ -199,16 +213,64 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     loadActiveSessions()
   );
 
-  const refreshTraceability = () => {
-    setRegisteredClients(readRegisteredClientsList());
-    setActiveSessions(loadActiveSessions());
-  };
+  const syncRemoteTraceability = useCallback(async () => {
+    const token = getStoredAuthToken();
+    if (!token || !user || user.rol !== "ADMINISTRADOR") {
+      setRegisteredClients(readRegisteredClientsList());
+      setActiveSessions(loadActiveSessions());
+      return;
+    }
 
-  // Heartbeat de sesión activa en esta pestaña + escucha multi-pestaña
+    try {
+      const records = await getClientsAnalyticsApi();
+      const mappedClients: AuthUser[] = records.map((r) => ({
+        id: String(r.idUsuario),
+        nombreUsuario: r.nombreUsuario,
+        nombreCompleto: r.nombreCompleto,
+        email: r.email || undefined,
+        telefono: r.telefono || undefined,
+        distrito: r.distrito || undefined,
+        rol: "CLIENTE",
+        createdAt: r.fechaRegistro,
+        lastLoginAt: r.ultimoAcceso || undefined,
+        lastSeenAt: r.ultimaActividad || undefined
+      }));
+
+      const remoteOnline: ActiveSessionInfo[] = records
+        .filter((r) => r.isOnline)
+        .map((r) => ({
+          sessionId: `db_user_${r.idUsuario}`,
+          userId: String(r.idUsuario),
+          nombreUsuario: r.nombreUsuario,
+          nombreCompleto: r.nombreCompleto,
+          rol: "CLIENTE",
+          lastPing: r.ultimaActividad ? new Date(r.ultimaActividad).getTime() : Date.now()
+        }));
+
+      const localSessions = loadActiveSessions();
+      const remoteIds = new Set(remoteOnline.map((s) => s.userId));
+      const mergedSessions = [
+        ...remoteOnline,
+        ...localSessions.filter((s) => s.rol !== "CLIENTE" || !remoteIds.has(s.userId))
+      ];
+
+      setRegisteredClients(mappedClients);
+      setActiveSessions(mergedSessions);
+    } catch {
+      setRegisteredClients(readRegisteredClientsList());
+      setActiveSessions(loadActiveSessions());
+    }
+  }, [user]);
+
+  const refreshTraceability = useCallback(() => {
+    void syncRemoteTraceability();
+  }, [syncRemoteTraceability]);
+
+  // Heartbeat de sesión activa (local + backend PostgreSQL)
   useEffect(() => {
     const tabSessionId = getTabSessionId();
 
-    const syncPresence = () => {
+    const syncPresence = async () => {
       const currentSessions = loadActiveSessions().filter(
         (s) => s.sessionId !== tabSessionId
       );
@@ -223,12 +285,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
       }
       writeActiveSessions(currentSessions);
-      setActiveSessions(currentSessions);
-      setRegisteredClients(readRegisteredClientsList());
+
+      const token = getStoredAuthToken();
+      if (user && token) {
+        try {
+          await pingSessionApi();
+        } catch {
+          // Ignorar error de red en heartbeat
+        }
+      }
+
+      if (user?.rol === "ADMINISTRADOR" && token) {
+        await syncRemoteTraceability();
+      } else {
+        setActiveSessions(currentSessions);
+        setRegisteredClients(readRegisteredClientsList());
+      }
     };
 
-    syncPresence();
-    const interval = window.setInterval(syncPresence, 15000);
+    void syncPresence();
+    const interval = window.setInterval(() => {
+      void syncPresence();
+    }, 15000);
 
     const handleStorageChange = (e: StorageEvent) => {
       if (e.key === ACTIVE_SESSIONS_KEY || e.key === CLIENT_ACCOUNTS_KEY) {
@@ -249,7 +327,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       window.removeEventListener("storage", handleStorageChange);
       window.removeEventListener("beforeunload", handleBeforeUnload);
     };
-  }, [user]);
+  }, [user, syncRemoteTraceability]);
 
   useEffect(() => {
     if (!authToast) return;
@@ -310,6 +388,45 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, message: "Por favor ingresa tu usuario o correo y tu contraseña." };
     }
 
+    // 1. Intentar autenticación real contra el backend PostgreSQL
+    try {
+      const response = await loginAccountApi({
+        nombreUsuario: cleanId,
+        password: pass
+      });
+      setStoredAuthToken(response.token);
+      const nowIso = new Date().toISOString();
+      const mapped = {
+        ...mapBackendProfileToAuthUser(response.user),
+        lastLoginAt: nowIso,
+        lastSeenAt: nowIso
+      };
+      setUser(mapped);
+      if (mapped.rol === "CLIENTE") {
+        saveClientAccount(mapped);
+        if (mapped.direccion) {
+          setCurrentAddress(mapped.direccion);
+        }
+      }
+      const msg =
+        response.message ||
+        `✅ ¡Inicio de sesión exitoso! Bienvenido(a), ${mapped.nombreCompleto}.`;
+      setAuthToast({ type: "login", message: msg });
+      return { success: true, message: msg };
+    } catch (error) {
+      if (!isBackendUnavailableError(error)) {
+        return {
+          success: false,
+          message: extractApiErrorMessage(
+            error,
+            "Credenciales incorrectas. Verifica tu usuario/correo y contraseña."
+          )
+        };
+      }
+    }
+
+    // 2. Respaldo local/demo únicamente si el backend no está disponible
+    setStoredAuthToken(null);
     let authenticatedUser: AuthUser;
 
     if (cleanId === "admin" || cleanId === "admin@fourseas.pe") {
@@ -441,6 +558,54 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, message: "La contraseña debe tener al menos 6 caracteres." };
     }
 
+    // 1. Registrar en PostgreSQL mediante /api/auth/register
+    try {
+      const response = await registerClientApi({
+        nombreCompleto: cleanName,
+        nombreUsuario: cleanUsername,
+        email: cleanEmail,
+        authProvider: provider,
+        password: data.password,
+        telefono: data.telefono?.trim() || "987654321",
+        direccion: data.direccion?.trim() || currentAddress,
+        distrito: data.distrito || "San Isidro"
+      });
+
+      setStoredAuthToken(response.token);
+      const nowIso = new Date().toISOString();
+      const createdUser: AuthUser = {
+        ...mapBackendProfileToAuthUser(response.user),
+        createdAt: nowIso,
+        lastLoginAt: nowIso,
+        lastSeenAt: nowIso
+      };
+
+      saveClientAccount(createdUser);
+      setRegisteredClients(readRegisteredClientsList());
+
+      if (createdUser.direccion) {
+        setCurrentAddress(createdUser.direccion);
+      }
+
+      setUser(createdUser);
+      const msg =
+        response.message ||
+        `✅ ¡Registro con éxito! Bienvenido(a), ${createdUser.nombreCompleto} (${cleanEmail}).`;
+      setAuthToast({ type: "register", message: msg });
+      return { success: true, message: msg };
+    } catch (error) {
+      if (!isBackendUnavailableError(error)) {
+        return {
+          success: false,
+          message: extractApiErrorMessage(
+            error,
+            "No se pudo completar el registro. Verifica tus datos."
+          )
+        };
+      }
+    }
+
+    // 2. Respaldo local únicamente si el backend no responde
     const existingByUser = findClientAccountByIdentifier(cleanUsername);
     const existingByEmail = findClientAccountByIdentifier(cleanEmail);
     if (existingByUser || existingByEmail) {
@@ -466,6 +631,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       lastSeenAt: nowIso
     };
 
+    setStoredAuthToken(null);
     saveClientAccount({ ...newUser, password: data.password });
     setRegisteredClients(readRegisteredClientsList());
 
@@ -480,13 +646,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { success: true, message: msg };
   };
 
-  const updateProfile = (data: {
+  const updateProfile = async (data: {
     nombreCompleto: string;
     email?: string;
     telefono?: string;
     direccion?: string;
     distrito?: string;
-  }): { success: boolean; message?: string } => {
+  }): Promise<{ success: boolean; message?: string }> => {
     if (!user) {
       return { success: false, message: "Debes iniciar sesión primero." };
     }
@@ -497,6 +663,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const cleanEmail = data.email?.trim().toLowerCase();
     if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return { success: false, message: "El correo electrónico ingresado no es válido." };
+    }
+
+    const token = getStoredAuthToken();
+    if (token) {
+      try {
+        const updatedRemote = await updateMyProfileApi({
+          nombreCompleto: data.nombreCompleto.trim(),
+          email: cleanEmail,
+          telefono: data.telefono?.trim(),
+          direccion: data.direccion?.trim(),
+          distrito: data.distrito?.trim()
+        });
+        const merged: AuthUser = {
+          ...user,
+          ...updatedRemote
+        };
+        saveClientAccount(merged);
+        if (merged.direccion) {
+          setCurrentAddress(merged.direccion);
+        }
+        setUser(merged);
+        return { success: true };
+      } catch (error) {
+        if (!isBackendUnavailableError(error)) {
+          return {
+            success: false,
+            message: extractApiErrorMessage(error, "No se pudo actualizar el perfil.")
+          };
+        }
+      }
     }
 
     const updatedUser: AuthUser = {
@@ -520,6 +716,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
+    setStoredAuthToken(null);
     setUser(null);
     setPendingSuccessCallback(null);
     setAuthModalReason(null);

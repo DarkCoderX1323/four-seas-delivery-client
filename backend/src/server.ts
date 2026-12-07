@@ -1,6 +1,7 @@
 import userRoutes from "./routes/user.routes";
 import express from "express";
 import pool from "./config/database";
+import { ensureSchemaReady } from "./config/ensureSchema";
 
 import productRoutes from "./routes/product.routes";
 import categoryRoutes from "./routes/category.routes";
@@ -26,6 +27,16 @@ app.use((_req, res, next) => {
 });
 
 app.use(express.json({ limit: "5mb" }));
+
+// Garantizar migraciones de esquema en la base de datos conectada
+app.use(async (_req, _res, next) => {
+  try {
+    await ensureSchemaReady();
+  } catch (err) {
+    console.error("Schema sync warning:", err);
+  }
+  next();
+});
 
 // ======================================================
 // ROUTES

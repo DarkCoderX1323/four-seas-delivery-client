@@ -1,4 +1,14 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { getStoredAuthToken, isBackendUnavailableError } from "../services/api";
+import {
+  confirmOrderPaymentApi,
+  createOrderApi,
+  getOrdersApi,
+  reportFailedDeliveryApi,
+  sendReceiptEmailApi,
+  updateOrderStatusApi
+} from "../services/order.service";
+import { useAuth } from "./AuthContext";
 
 export type OrderStatus =
   | "PENDIENTE"
@@ -123,7 +133,7 @@ type NewOrderInput = Omit<
 
 interface OrderContextType {
   orders: Order[];
-  createOrder: (orderData: NewOrderInput) => Order;
+  createOrder: (orderData: NewOrderInput) => Promise<Order>;
   updateOrderStatus: (idPedido: number, nuevoEstado: OrderStatus, usuario: string, nota?: string) => void;
   confirmOrderDeliveryAndPayment: (
     idPedido: number,
@@ -140,7 +150,7 @@ interface OrderContextType {
     idPedido: number,
     usuario: string,
     emailDestino: string
-  ) => { success: boolean; message: string; comprobanteId?: string };
+  ) => Promise<{ success: boolean; message: string; comprobanteId?: string }>;
   reportFailedDelivery: (
     idPedido: number,
     usuario: string,
@@ -192,6 +202,8 @@ const INITIAL_ORDERS: Order[] = [
 const OrderContext = createContext<OrderContextType | undefined>(undefined);
 
 export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, isAuthenticated } = useAuth();
+
   const [orders, setOrders] = useState<Order[]>(() => {
     try {
       const saved = localStorage.getItem(ORDERS_KEY);
@@ -203,7 +215,7 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [activeOrderId, setActiveOrderId] = useState<number | null>(null);
 
-  // Guardar en localStorage
+  // Guardar en localStorage como caché/respaldo
   useEffect(() => {
     try {
       localStorage.setItem(ORDERS_KEY, JSON.stringify(orders));
@@ -212,7 +224,35 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [orders]);
 
-  // Sincronizar avances en tiempo real si otro rol actualiza pedidos desde otra pestaña
+  // Sincronizar con PostgreSQL cuando haya sesión con token JWT
+  const syncOrdersFromApi = useCallback(async () => {
+    const token = getStoredAuthToken();
+    if (!isAuthenticated || !user || !token) return;
+    try {
+      const liveOrders = await getOrdersApi();
+      setOrders(liveOrders);
+    } catch {
+      // Mantener estado actual si backend no está disponible
+    }
+  }, [isAuthenticated, user]);
+
+  useEffect(() => {
+    const token = getStoredAuthToken();
+    if (!isAuthenticated || !user || !token) return;
+
+    const timer = window.setTimeout(() => {
+      void syncOrdersFromApi();
+    }, 0);
+    const interval = window.setInterval(() => {
+      void syncOrdersFromApi();
+    }, 15000);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearInterval(interval);
+    };
+  }, [isAuthenticated, user, syncOrdersFromApi]);
+
+  // Sincronizar avances entre pestañas del navegador
   useEffect(() => {
     const handleStorageChange = (event: StorageEvent) => {
       if (event.key === ORDERS_KEY && event.newValue) {
@@ -230,9 +270,6 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => window.removeEventListener("storage", handleStorageChange);
   }, []);
 
-  // PROCESO 100% MANUAL: Cada usuario (Cliente, Recepción, Cocina, Motorizado, Admin)
-  // debe ejecutar su respectiva acción manualmente.
-
   const buildOfficialReceipt = (order: Order) =>
     order.comprobante || {
       idComprobante: `B001-${String(Math.floor(1000 + Math.random() * 9000))}`,
@@ -240,16 +277,46 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       montoTotal: order.total
     };
 
-  const createOrder = (orderData: NewOrderInput): Order => {
-    const idPedido = Math.floor(100000 + Math.random() * 900000);
+  const replaceOrderInState = (updated: Order) => {
+    setOrders((prev) => {
+      const exists = prev.some((o) => o.idPedido === updated.idPedido);
+      if (!exists) return [updated, ...prev];
+      return prev.map((o) => (o.idPedido === updated.idPedido ? updated : o));
+    });
+  };
+
+  const createOrder = async (orderData: NewOrderInput): Promise<Order> => {
+    const token = getStoredAuthToken();
+    if (token) {
+      try {
+        const created = await createOrderApi({
+          cliente: orderData.cliente,
+          items: orderData.items,
+          subtotal: orderData.subtotal,
+          costoEnvio: orderData.costoEnvio,
+          total: orderData.total,
+          metodoPago: orderData.metodoPago,
+          comentarios: orderData.comentarios
+        });
+        setOrders((prev) => [created, ...prev.filter((o) => o.idPedido !== created.idPedido)]);
+        setActiveOrderId(created.idPedido);
+        return created;
+      } catch (error) {
+        if (!isBackendUnavailableError(error)) {
+          throw error;
+        }
+      }
+    }
+
+    const idPedido = Math.floor(100000 + Math.random() * 899999);
     const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
     const newOrder: Order = {
       ...orderData,
       idPedido,
-      fechaHora: nowStr,
       estado: "PENDIENTE",
       pagoConfirmado: false,
+      fechaHora: nowStr,
       historialEstados: [
         {
           estado: "PENDIENTE",
@@ -271,6 +338,15 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     usuario: string,
     nota?: string
   ) => {
+    const token = getStoredAuthToken();
+    if (token) {
+      void updateOrderStatusApi(idPedido, nuevoEstado, nota)
+        .then(replaceOrderInState)
+        .catch(() => {
+          // Si falla la sincronización remota, ya aplicamos actualización optimista
+        });
+    }
+
     const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
     setOrders((prev) =>
@@ -323,6 +399,20 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       confirmedByClient?: boolean;
     }
   ) => {
+    const token = getStoredAuthToken();
+    if (token) {
+      void confirmOrderPaymentApi(idPedido, {
+        nota: options?.nota,
+        evidenciaFoto: options?.evidenciaFoto,
+        evidenciaNombre: options?.evidenciaNombre,
+        emailDestino: options?.emailDestino
+      })
+        .then(replaceOrderInState)
+        .catch(() => {
+          // Respaldo optimista local
+        });
+    }
+
     const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     const noteText =
       options?.nota?.trim() ||
@@ -381,11 +471,11 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
   };
 
-  const confirmClientPaymentAndEmailBoleta = (
+  const confirmClientPaymentAndEmailBoleta = async (
     idPedido: number,
     usuario: string,
     emailDestino: string
-  ): { success: boolean; message: string; comprobanteId?: string } => {
+  ): Promise<{ success: boolean; message: string; comprobanteId?: string }> => {
     const cleanEmail = emailDestino.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return {
@@ -405,9 +495,36 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
     }
 
+    const token = getStoredAuthToken();
+    const wasAlreadyDelivered = targetOrder.estado === "ENTREGADO" && targetOrder.pagoConfirmado;
+
+    if (token) {
+      try {
+        const updatedOrder = wasAlreadyDelivered
+          ? await sendReceiptEmailApi(idPedido, cleanEmail)
+          : await confirmOrderPaymentApi(idPedido, {
+              nota: "Cliente confirmó recepción del pedido y pago en plataforma.",
+              emailDestino: cleanEmail
+            });
+        replaceOrderInState(updatedOrder);
+        const compId = updatedOrder.comprobante?.idComprobante || "";
+        return {
+          success: true,
+          comprobanteId: compId,
+          message: `✅ Pago confirmado. Boleta ${compId} enviada al correo ${cleanEmail}.`
+        };
+      } catch (error) {
+        if (!isBackendUnavailableError(error)) {
+          return {
+            success: false,
+            message: "No se pudo emitir ni enviar la boleta en el servidor."
+          };
+        }
+      }
+    }
+
     const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     const officialReceipt = buildOfficialReceipt(targetOrder);
-    const wasAlreadyDelivered = targetOrder.estado === "ENTREGADO" && targetOrder.pagoConfirmado;
 
     setOrders((prev) =>
       prev.map((order) => {
@@ -458,6 +575,15 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     usuario: string,
     data: { motivo: string; detalle: string; evidenciaFoto?: string; evidenciaNombre?: string }
   ) => {
+    const token = getStoredAuthToken();
+    if (token) {
+      void reportFailedDeliveryApi(idPedido, data)
+        .then(replaceOrderInState)
+        .catch(() => {
+          // Respaldo optimista local
+        });
+    }
+
     const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     const motivoLimpio = data.motivo.trim();
     const detalleLimpio = data.detalle.trim();

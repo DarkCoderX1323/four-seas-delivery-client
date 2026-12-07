@@ -36,7 +36,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
     try {
       const data = await getUsers();
       if (Array.isArray(data)) {
-        setUsers(data);
+        setUsers(data.filter((u) => u.rol !== "CLIENTE"));
         setIsLiveApi(true);
       } else {
         throw new Error("Formato inválido");

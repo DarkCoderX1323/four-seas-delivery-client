@@ -105,10 +105,10 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
     window.print();
   };
 
-  const handleResendEmail = (e: React.FormEvent) => {
+  const handleResendEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     const actor = user ? `${user.nombreCompleto} (${user.rol})` : order.cliente.nombre;
-    const res = confirmClientPaymentAndEmailBoleta(order.idPedido, actor, emailInput);
+    const res = await confirmClientPaymentAndEmailBoleta(order.idPedido, actor, emailInput);
     setEmailResult({ success: res.success, message: res.message });
   };
 

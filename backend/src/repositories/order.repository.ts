@@ -393,7 +393,24 @@ export const createOrderInDb = async (
       }
 
       if (!idProducto) {
-        throw new Error(`Producto no encontrado en catálogo: ${item.nombre}`);
+        // Si el plato proviene del catálogo local/demo, registrarlo automáticamente en catálogo DB
+        const catRes = await client.query<{ id_categoria: number }>(
+          `
+          INSERT INTO public.categoria (nombre)
+          VALUES ('Platos a la Carta')
+          ON CONFLICT (nombre) DO UPDATE SET nombre = EXCLUDED.nombre
+          RETURNING id_categoria;
+          `
+        );
+        const prodInsert = await client.query<{ id_producto: number }>(
+          `
+          INSERT INTO public.producto (id_categoria, nombre, precio, disponible)
+          VALUES ($1, $2, $3, TRUE)
+          RETURNING id_producto;
+          `,
+          [catRes.rows[0].id_categoria, item.nombre, item.precio]
+        );
+        idProducto = prodInsert.rows[0].id_producto;
       }
 
       const itemSubtotal = Number((item.cantidad * item.precio).toFixed(2));
