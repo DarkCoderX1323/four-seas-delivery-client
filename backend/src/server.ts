@@ -65,6 +65,7 @@ app.get("/api/health", async (_req, res) => {
 
     res.status(200).json({
       status: "healthy",
+      features: ["auth", "orders", "clients-analytics", "ensureSchema"],
       connection: result.rows[0]
     });
 

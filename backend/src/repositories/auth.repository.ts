@@ -122,27 +122,50 @@ export const createClientAccount = async (data: {
 
     const userRow = userRes.rows[0];
 
-    await client.query(
-      `
-      INSERT INTO public.cliente (
-        id_usuario,
-        nombre,
-        email,
-        telefono,
-        direccion,
-        distrito
-      )
-      VALUES ($1, $2, $3, $4, $5, $6);
-      `,
-      [
-        userRow.idUsuario,
-        data.nombreCompleto,
-        data.email,
-        data.telefono,
-        data.direccion,
-        data.distrito
-      ]
+    const existingCli = await client.query<{ id_cliente: number }>(
+      `SELECT id_cliente FROM public.cliente WHERE id_usuario = $1 LIMIT 1;`,
+      [userRow.idUsuario]
     );
+
+    if (existingCli.rows[0]) {
+      await client.query(
+        `
+        UPDATE public.cliente
+        SET nombre = $2, email = $3, telefono = $4, direccion = $5, distrito = $6
+        WHERE id_cliente = $1;
+        `,
+        [
+          existingCli.rows[0].id_cliente,
+          data.nombreCompleto,
+          data.email,
+          data.telefono,
+          data.direccion,
+          data.distrito
+        ]
+      );
+    } else {
+      await client.query(
+        `
+        INSERT INTO public.cliente (
+          id_usuario,
+          nombre,
+          email,
+          telefono,
+          direccion,
+          distrito
+        )
+        VALUES ($1, $2, $3, $4, $5, $6);
+        `,
+        [
+          userRow.idUsuario,
+          data.nombreCompleto,
+          data.email,
+          data.telefono,
+          data.direccion,
+          data.distrito
+        ]
+      );
+    }
 
     await client.query("COMMIT");
 

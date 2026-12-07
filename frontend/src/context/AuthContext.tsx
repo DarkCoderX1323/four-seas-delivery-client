@@ -1,5 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import {
+  HAS_REMOTE_API,
+  describeApiError,
   extractApiErrorMessage,
   getStoredAuthToken,
   isBackendUnavailableError,
@@ -49,6 +51,8 @@ export interface AuthToast {
 export interface AuthContextType {
   user: AuthUser | null;
   isAuthenticated: boolean;
+  isLiveAuthApi: boolean;
+  authApiNotice: string | null;
   registeredClients: AuthUser[];
   activeSessions: ActiveSessionInfo[];
   refreshTraceability: () => void;
@@ -93,6 +97,18 @@ const SESSION_TTL_MS = 45000;
 
 interface StoredClientAccount extends AuthUser {
   password?: string;
+}
+
+async function withColdStartRetry<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (isBackendUnavailableError(err)) {
+      await new Promise((resolve) => window.setTimeout(resolve, 1500));
+      return await fn();
+    }
+    throw err;
+  }
 }
 
 function getTabSessionId(): string {
@@ -206,6 +222,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [authModalReason, setAuthModalReason] = useState<string | null>(null);
   const [authToast, setAuthToast] = useState<AuthToast | null>(null);
   const [pendingSuccessCallback, setPendingSuccessCallback] = useState<(() => void) | null>(null);
+  const [isLiveAuthApi, setIsLiveAuthApi] = useState<boolean>(false);
+  const [authApiNotice, setAuthApiNotice] = useState<string | null>(null);
   const [registeredClients, setRegisteredClients] = useState<AuthUser[]>(() =>
     readRegisteredClientsList()
   );
@@ -215,7 +233,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const syncRemoteTraceability = useCallback(async () => {
     const token = getStoredAuthToken();
-    if (!token || !user || user.rol !== "ADMINISTRADOR") {
+    if (!user || user.rol !== "ADMINISTRADOR") {
+      setRegisteredClients(readRegisteredClientsList());
+      setActiveSessions(loadActiveSessions());
+      return;
+    }
+
+    if (!token) {
+      setIsLiveAuthApi(false);
+      setAuthApiNotice(
+        "Sesión iniciada en modo local sin token JWT de servidor. Cierra sesión e inicia sesión como Administrador contra PostgreSQL."
+      );
       setRegisteredClients(readRegisteredClientsList());
       setActiveSessions(loadActiveSessions());
       return;
@@ -254,9 +282,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ...localSessions.filter((s) => s.rol !== "CLIENTE" || !remoteIds.has(s.userId))
       ];
 
+      setIsLiveAuthApi(true);
+      setAuthApiNotice(null);
       setRegisteredClients(mappedClients);
       setActiveSessions(mergedSessions);
-    } catch {
+    } catch (error) {
+      setIsLiveAuthApi(false);
+      setAuthApiNotice(describeApiError(error));
       setRegisteredClients(readRegisteredClientsList());
       setActiveSessions(loadActiveSessions());
     }
@@ -295,7 +327,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      if (user?.rol === "ADMINISTRADOR" && token) {
+      if (user?.rol === "ADMINISTRADOR") {
         await syncRemoteTraceability();
       } else {
         setActiveSessions(currentSessions);
@@ -390,11 +422,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // 1. Intentar autenticación real contra el backend PostgreSQL
     try {
-      const response = await loginAccountApi({
-        nombreUsuario: cleanId,
-        password: pass
-      });
+      const response = await withColdStartRetry(() =>
+        loginAccountApi({
+          nombreUsuario: cleanId,
+          password: pass
+        })
+      );
       setStoredAuthToken(response.token);
+      setIsLiveAuthApi(true);
+      setAuthApiNotice(null);
+
       const nowIso = new Date().toISOString();
       const mapped = {
         ...mapBackendProfileToAuthUser(response.user),
@@ -414,19 +451,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setAuthToast({ type: "login", message: msg });
       return { success: true, message: msg };
     } catch (error) {
-      if (!isBackendUnavailableError(error)) {
+      if (HAS_REMOTE_API || !isBackendUnavailableError(error)) {
         return {
           success: false,
-          message: extractApiErrorMessage(
-            error,
-            "Credenciales incorrectas. Verifica tu usuario/correo y contraseña."
-          )
+          message:
+            !isBackendUnavailableError(error)
+              ? extractApiErrorMessage(
+                  error,
+                  describeApiError(error)
+                )
+              : describeApiError(error)
         };
       }
     }
 
-    // 2. Respaldo local/demo únicamente si el backend no está disponible
+    // 2. Respaldo local únicamente en entorno local sin VITE_API_URL y backend apagado
     setStoredAuthToken(null);
+    setIsLiveAuthApi(false);
     let authenticatedUser: AuthUser;
 
     if (cleanId === "admin" || cleanId === "admin@fourseas.pe") {
@@ -560,18 +601,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // 1. Registrar en PostgreSQL mediante /api/auth/register
     try {
-      const response = await registerClientApi({
-        nombreCompleto: cleanName,
-        nombreUsuario: cleanUsername,
-        email: cleanEmail,
-        authProvider: provider,
-        password: data.password,
-        telefono: data.telefono?.trim() || "987654321",
-        direccion: data.direccion?.trim() || currentAddress,
-        distrito: data.distrito || "San Isidro"
-      });
+      const response = await withColdStartRetry(() =>
+        registerClientApi({
+          nombreCompleto: cleanName,
+          nombreUsuario: cleanUsername,
+          email: cleanEmail,
+          authProvider: provider,
+          password: data.password,
+          telefono: data.telefono?.trim() || "987654321",
+          direccion: data.direccion?.trim() || currentAddress,
+          distrito: data.distrito || "San Isidro"
+        })
+      );
 
       setStoredAuthToken(response.token);
+      setIsLiveAuthApi(true);
+      setAuthApiNotice(null);
+
       const nowIso = new Date().toISOString();
       const createdUser: AuthUser = {
         ...mapBackendProfileToAuthUser(response.user),
@@ -594,18 +640,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setAuthToast({ type: "register", message: msg });
       return { success: true, message: msg };
     } catch (error) {
-      if (!isBackendUnavailableError(error)) {
+      if (HAS_REMOTE_API || !isBackendUnavailableError(error)) {
         return {
           success: false,
-          message: extractApiErrorMessage(
-            error,
-            "No se pudo completar el registro. Verifica tus datos."
-          )
+          message: !isBackendUnavailableError(error)
+            ? extractApiErrorMessage(error, describeApiError(error))
+            : describeApiError(error)
         };
       }
     }
 
-    // 2. Respaldo local únicamente si el backend no responde
+    // 2. Respaldo local únicamente en entorno local sin VITE_API_URL y backend apagado
     const existingByUser = findClientAccountByIdentifier(cleanUsername);
     const existingByEmail = findClientAccountByIdentifier(cleanEmail);
     if (existingByUser || existingByEmail) {
@@ -632,6 +677,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     setStoredAuthToken(null);
+    setIsLiveAuthApi(false);
     saveClientAccount({ ...newUser, password: data.password });
     setRegisteredClients(readRegisteredClientsList());
 
@@ -686,10 +732,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(merged);
         return { success: true };
       } catch (error) {
-        if (!isBackendUnavailableError(error)) {
+        if (HAS_REMOTE_API || !isBackendUnavailableError(error)) {
           return {
             success: false,
-            message: extractApiErrorMessage(error, "No se pudo actualizar el perfil.")
+            message: extractApiErrorMessage(error, describeApiError(error))
           };
         }
       }
@@ -717,6 +763,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = () => {
     setStoredAuthToken(null);
+    setIsLiveAuthApi(false);
+    setAuthApiNotice(null);
     setUser(null);
     setPendingSuccessCallback(null);
     setAuthModalReason(null);
@@ -727,6 +775,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         user,
         isAuthenticated: !!user,
+        isLiveAuthApi,
+        authApiNotice,
         registeredClients,
         activeSessions,
         refreshTraceability,

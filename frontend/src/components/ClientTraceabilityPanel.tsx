@@ -83,7 +83,13 @@ const OFFER_PRESETS = [
 ];
 
 export const ClientTraceabilityPanel: React.FC = () => {
-  const { registeredClients, activeSessions, refreshTraceability } = useAuth();
+  const {
+    registeredClients,
+    activeSessions,
+    refreshTraceability,
+    isLiveAuthApi,
+    authApiNotice
+  } = useAuth();
   const { orders } = useOrders();
 
   const [filter, setFilter] = useState<TraceFilter>("TODOS");
@@ -305,6 +311,21 @@ export const ClientTraceabilityPanel: React.FC = () => {
 
   return (
     <div className="traceability-workspace">
+      <div className="api-status-banner">
+        {isLiveAuthApi ? (
+          <span className="status-live">
+            🟢 Trazabilidad conectada en vivo con PostgreSQL (clientes sincronizados entre dispositivos)
+          </span>
+        ) : (
+          <span className="status-mock">
+            ⚠️ {authApiNotice || "Mostrando datos locales del navegador (sin conexión activa a PostgreSQL)"}
+            <button type="button" className="retry-btn" onClick={refreshTraceability}>
+              🔄 Reintentar
+            </button>
+          </span>
+        )}
+      </div>
+
       <div className="trace-header-row">
         <div>
           <h3>📈 Trazabilidad de Clientes y Ofertas por WhatsApp</h3>

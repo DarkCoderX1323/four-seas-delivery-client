@@ -3,9 +3,18 @@ import pool from "./database";
 
 let schemaPromise: Promise<void> | null = null;
 
+async function safeQuery(sql: string, label: string): Promise<void> {
+  try {
+    await pool.query(sql);
+  } catch (err) {
+    console.warn(`[ensureSchema] Paso omitido (${label}):`, err instanceof Error ? err.message : err);
+  }
+}
+
 async function applySchemaAndSeed(): Promise<void> {
-  // 1. Asegurar columnas e índices de usuario (migraciones 001, 003, 004)
-  await pool.query(`
+  // 1. Asegurar tabla y columnas de usuario (migraciones 001, 003, 004)
+  await safeQuery(
+    `
     ALTER TABLE public.usuario
       ADD COLUMN IF NOT EXISTS nombre_usuario VARCHAR(80),
       ADD COLUMN IF NOT EXISTS activo BOOLEAN NOT NULL DEFAULT TRUE,
@@ -14,58 +23,85 @@ async function applySchemaAndSeed(): Promise<void> {
       ADD COLUMN IF NOT EXISTS fecha_registro TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
       ADD COLUMN IF NOT EXISTS ultimo_acceso TIMESTAMPTZ,
       ADD COLUMN IF NOT EXISTS ultima_actividad TIMESTAMPTZ;
-  `);
+    `,
+    "usuario.columns"
+  );
 
-  await pool.query(`
+  await safeQuery(
+    `
     UPDATE public.usuario
     SET nombre_usuario = LOWER(REGEXP_REPLACE(nombre_completo, '[^a-zA-Z0-9]+', '_', 'g')) || '_' || id_usuario
     WHERE nombre_usuario IS NULL;
-  `);
+    `,
+    "usuario.backfill_username"
+  );
 
-  await pool.query(`
+  await safeQuery(
+    `
     CREATE UNIQUE INDEX IF NOT EXISTS idx_usuario_email_unique
       ON public.usuario(LOWER(email)) WHERE email IS NOT NULL;
-  `);
+    `,
+    "usuario.idx_email"
+  );
 
-  await pool.query(`
+  await safeQuery(
+    `
     CREATE INDEX IF NOT EXISTS idx_usuario_ultima_actividad
       ON public.usuario(ultima_actividad);
-  `);
+    `,
+    "usuario.idx_actividad"
+  );
 
-  await pool.query(`
+  await safeQuery(
+    `
     ALTER TABLE public.usuario DROP CONSTRAINT IF EXISTS chk_usuario_provider;
     ALTER TABLE public.usuario ADD CONSTRAINT chk_usuario_provider
       CHECK (auth_provider IN ('LOCAL', 'GMAIL'));
-  `);
+    `,
+    "usuario.chk_provider"
+  );
 
-  await pool.query(`
+  await safeQuery(
+    `
     ALTER TABLE public.usuario DROP CONSTRAINT IF EXISTS chk_usuario_rol;
     ALTER TABLE public.usuario ADD CONSTRAINT chk_usuario_rol
       CHECK (rol IN ('ADMINISTRADOR', 'RECEPCION', 'COCINA', 'MOTORIZADO', 'CLIENTE'));
-  `);
+    `,
+    "usuario.chk_rol"
+  );
 
   // 2. Cliente vinculado a usuario
-  await pool.query(`
+  await safeQuery(
+    `
     ALTER TABLE public.cliente
       ADD COLUMN IF NOT EXISTS id_usuario BIGINT,
       ADD COLUMN IF NOT EXISTS email VARCHAR(160),
       ADD COLUMN IF NOT EXISTS distrito VARCHAR(100) NOT NULL DEFAULT 'San Isidro';
-  `);
+    `,
+    "cliente.columns"
+  );
 
-  await pool.query(`
+  await safeQuery(
+    `
     CREATE UNIQUE INDEX IF NOT EXISTS idx_cliente_usuario_unique
       ON public.cliente(id_usuario) WHERE id_usuario IS NOT NULL;
-  `);
+    `,
+    "cliente.idx_usuario"
+  );
 
   // 3. Producto
-  await pool.query(`
+  await safeQuery(
+    `
     ALTER TABLE public.producto
       ADD COLUMN IF NOT EXISTS descripcion VARCHAR(300),
       ADD COLUMN IF NOT EXISTS imagen TEXT;
-  `);
+    `,
+    "producto.columns"
+  );
 
   // 4. Pedido
-  await pool.query(`
+  await safeQuery(
+    `
     ALTER TABLE public.pedido
       ADD COLUMN IF NOT EXISTS id_usuario_cliente BIGINT,
       ADD COLUMN IF NOT EXISTS referencia_entrega VARCHAR(250),
@@ -81,14 +117,20 @@ async function applySchemaAndSeed(): Promise<void> {
       ADD COLUMN IF NOT EXISTS detalle_no_entrega TEXT,
       ADD COLUMN IF NOT EXISTS evidencia_foto TEXT,
       ADD COLUMN IF NOT EXISTS evidencia_nombre VARCHAR(255);
-  `);
+    `,
+    "pedido.columns"
+  );
 
-  await pool.query(`
+  await safeQuery(
+    `
     CREATE INDEX IF NOT EXISTS idx_pedido_usuario_cliente
       ON public.pedido(id_usuario_cliente);
-  `);
+    `,
+    "pedido.idx_cliente"
+  );
 
-  await pool.query(`
+  await safeQuery(
+    `
     ALTER TABLE public.pedido DROP CONSTRAINT IF EXISTS chk_pedido_estado;
     ALTER TABLE public.pedido ADD CONSTRAINT chk_pedido_estado
       CHECK (estado IN (
@@ -100,32 +142,44 @@ async function applySchemaAndSeed(): Promise<void> {
         'NO_ENTREGADO',
         'CANCELADO'
       ));
-  `);
+    `,
+    "pedido.chk_estado"
+  );
 
   // 5. Comprobante
-  await pool.query(`
+  await safeQuery(
+    `
     ALTER TABLE public.comprobante
       ADD COLUMN IF NOT EXISTS serie_numero VARCHAR(30),
       ADD COLUMN IF NOT EXISTS enviado_correo BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS correo_destino VARCHAR(160),
       ADD COLUMN IF NOT EXISTS fecha_envio_correo TIMESTAMPTZ,
       ADD COLUMN IF NOT EXISTS reenvios_correo INTEGER NOT NULL DEFAULT 0;
-  `);
+    `,
+    "comprobante.columns"
+  );
 
-  await pool.query(`
+  await safeQuery(
+    `
     CREATE UNIQUE INDEX IF NOT EXISTS idx_comprobante_serie_numero
       ON public.comprobante(serie_numero) WHERE serie_numero IS NOT NULL;
-  `);
+    `,
+    "comprobante.idx_serie"
+  );
 
   // 6. Historial de estados
-  await pool.query(`
+  await safeQuery(
+    `
     ALTER TABLE public.pedido_estado_historial
       ADD COLUMN IF NOT EXISTS nota TEXT,
       ADD COLUMN IF NOT EXISTS evidencia_foto TEXT,
       ADD COLUMN IF NOT EXISTS evidencia_nombre VARCHAR(255);
-  `);
+    `,
+    "historial.columns"
+  );
 
-  await pool.query(`
+  await safeQuery(
+    `
     ALTER TABLE public.pedido_estado_historial DROP CONSTRAINT IF EXISTS chk_historial_estado_nuevo;
     ALTER TABLE public.pedido_estado_historial ADD CONSTRAINT chk_historial_estado_nuevo
       CHECK (estado_nuevo IN (
@@ -137,9 +191,12 @@ async function applySchemaAndSeed(): Promise<void> {
         'NO_ENTREGADO',
         'CANCELADO'
       ));
-  `);
+    `,
+    "historial.chk_nuevo"
+  );
 
-  await pool.query(`
+  await safeQuery(
+    `
     ALTER TABLE public.pedido_estado_historial DROP CONSTRAINT IF EXISTS chk_historial_estado_anterior;
     ALTER TABLE public.pedido_estado_historial ADD CONSTRAINT chk_historial_estado_anterior
       CHECK (
@@ -153,7 +210,9 @@ async function applySchemaAndSeed(): Promise<void> {
           'CANCELADO'
         )
       );
-  `);
+    `,
+    "historial.chk_anterior"
+  );
 
   // 7. Sembrar cuentas iniciales por rol solo si aún no existen en la BD
   const defaultHash = await bcrypt.hash("12345678", 10);
@@ -206,45 +265,49 @@ async function applySchemaAndSeed(): Promise<void> {
   ];
 
   for (const acc of seedAccounts) {
-    const existing = await pool.query<{ id_usuario: number }>(
-      `SELECT id_usuario FROM public.usuario WHERE LOWER(nombre_usuario) = LOWER($1) OR LOWER(email) = LOWER($2) LIMIT 1;`,
-      [acc.nombreUsuario, acc.email]
-    );
-    if (existing.rows.length === 0) {
-      const inserted = await pool.query<{ id_usuario: number }>(
-        `
-        INSERT INTO public.usuario (
-          nombre_usuario,
-          nombre_completo,
-          email,
-          auth_provider,
-          rol,
-          password_hash
-        )
-        VALUES ($1, $2, $3, 'LOCAL', $4, $5)
-        ON CONFLICT (nombre_usuario) DO NOTHING
-        RETURNING id_usuario;
-        `,
-        [acc.nombreUsuario, acc.nombreCompleto, acc.email, acc.rol, defaultHash]
+    try {
+      const existing = await pool.query<{ id_usuario: number }>(
+        `SELECT id_usuario FROM public.usuario WHERE LOWER(nombre_usuario) = LOWER($1) OR LOWER(email) = LOWER($2) LIMIT 1;`,
+        [acc.nombreUsuario, acc.email]
       );
-
-      if (acc.rol === "CLIENTE" && inserted.rows[0]) {
-        await pool.query(
+      if (existing.rows.length === 0) {
+        const inserted = await pool.query<{ id_usuario: number }>(
           `
-          INSERT INTO public.cliente (id_usuario, nombre, email, telefono, direccion, distrito)
-          VALUES ($1, $2, $3, $4, $5, $6)
-          ON CONFLICT DO NOTHING;
+          INSERT INTO public.usuario (
+            nombre_usuario,
+            nombre_completo,
+            email,
+            auth_provider,
+            rol,
+            password_hash
+          )
+          VALUES ($1, $2, $3, 'LOCAL', $4, $5)
+          ON CONFLICT (nombre_usuario) DO NOTHING
+          RETURNING id_usuario;
           `,
-          [
-            inserted.rows[0].id_usuario,
-            acc.nombreCompleto,
-            acc.email,
-            acc.telefono,
-            acc.direccion,
-            acc.distrito
-          ]
+          [acc.nombreUsuario, acc.nombreCompleto, acc.email, acc.rol, defaultHash]
         );
+
+        if (acc.rol === "CLIENTE" && inserted.rows[0]) {
+          await pool.query(
+            `
+            INSERT INTO public.cliente (id_usuario, nombre, email, telefono, direccion, distrito)
+            VALUES ($1, $2, $3, $4, $5, $6)
+            ON CONFLICT DO NOTHING;
+            `,
+            [
+              inserted.rows[0].id_usuario,
+              acc.nombreCompleto,
+              acc.email,
+              acc.telefono,
+              acc.direccion,
+              acc.distrito
+            ]
+          );
+        }
       }
+    } catch (err) {
+      console.warn(`[ensureSchema] Seed omitido (${acc.nombreUsuario}):`, err instanceof Error ? err.message : err);
     }
   }
 }
