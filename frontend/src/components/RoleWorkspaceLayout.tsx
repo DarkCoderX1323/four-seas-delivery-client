@@ -70,7 +70,7 @@ const SECTION_META_BY_PATH: Record<string, SectionMeta> = {
     subtitle: "Clientes conectados, frecuencia de pedidos y campañas por WhatsApp"
   },
   "/admin/personal": {
-    title: "Personal Operativo BD",
+    title: "Personal",
     subtitle: "Administración de credenciales, roles y accesos internos"
   },
   "/admin/pedidos": {
@@ -423,7 +423,7 @@ export const RoleWorkspaceLayout: React.FC<RoleWorkspaceLayoutProps> = ({
                 badgeVariant: "green",
                 badgeTitle: "Clientes conectados"
               },
-              { to: "/admin/personal", icon: "👥", label: "Personal BD" },
+              { to: "/admin/personal", icon: "👥", label: "Personal" },
               { to: "/admin/pedidos", icon: "📦", label: "Auditoría Pedidos" }
             ]
           },

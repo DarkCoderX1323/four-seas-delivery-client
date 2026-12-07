@@ -67,9 +67,12 @@ export const registerController = async (
       return res.status(400).json({ status: "error", message });
     }
     console.error("Error registering client:", error);
+    const detail = error instanceof Error ? error.message : "";
     return res.status(500).json({
       status: "error",
-      message: "No se pudo registrar la cuenta"
+      message: detail
+        ? `No se pudo registrar la cuenta (${detail})`
+        : "No se pudo registrar la cuenta"
     });
   }
 };
@@ -103,9 +106,12 @@ export const loginController = async (
       return res.status(400).json({ status: "error", message });
     }
     console.error("Error logging in:", error);
+    const detail = error instanceof Error ? error.message : "";
     return res.status(500).json({
       status: "error",
-      message: "Error al iniciar sesión"
+      message: detail
+        ? `Error al iniciar sesión (${detail})`
+        : "Error al iniciar sesión"
     });
   }
 };

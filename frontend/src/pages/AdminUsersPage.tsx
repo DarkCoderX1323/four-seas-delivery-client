@@ -160,7 +160,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
               className={`admin-subtab-btn ${adminSubTab === "personal" ? "active" : ""}`}
               onClick={() => setAdminSubTab("personal")}
             >
-              👥 Personal Operativo BD ({users.length})
+              👥 Personal ({users.length})
             </button>
           </div>
         </div>

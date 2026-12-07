@@ -31,9 +31,17 @@ async function applySchemaAndSeed(): Promise<void> {
     `
     UPDATE public.usuario
     SET nombre_usuario = LOWER(REGEXP_REPLACE(nombre_completo, '[^a-zA-Z0-9]+', '_', 'g')) || '_' || id_usuario
-    WHERE nombre_usuario IS NULL;
+    WHERE nombre_usuario IS NULL OR LENGTH(TRIM(nombre_usuario)) = 0;
     `,
     "usuario.backfill_username"
+  );
+
+  await safeQuery(
+    `
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_usuario_nombre_usuario_unique
+      ON public.usuario(LOWER(nombre_usuario)) WHERE nombre_usuario IS NOT NULL;
+    `,
+    "usuario.idx_nombre_usuario"
   );
 
   await safeQuery(
@@ -52,9 +60,31 @@ async function applySchemaAndSeed(): Promise<void> {
     "usuario.idx_actividad"
   );
 
+  // Eliminar cualquier CHECK constraint previo en usuario.rol o usuario.auth_provider (sin importar su nombre autogenerado)
   await safeQuery(
     `
-    ALTER TABLE public.usuario DROP CONSTRAINT IF EXISTS chk_usuario_provider;
+    DO $$
+    DECLARE r RECORD;
+    BEGIN
+      FOR r IN
+        SELECT conname
+        FROM pg_constraint
+        WHERE conrelid = 'public.usuario'::regclass
+          AND contype = 'c'
+          AND (
+            pg_get_constraintdef(oid) ILIKE '%rol%'
+            OR pg_get_constraintdef(oid) ILIKE '%auth_provider%'
+          )
+      LOOP
+        EXECUTE format('ALTER TABLE public.usuario DROP CONSTRAINT IF EXISTS %I', r.conname);
+      END LOOP;
+    END $$;
+    `,
+    "usuario.drop_old_checks"
+  );
+
+  await safeQuery(
+    `
     ALTER TABLE public.usuario ADD CONSTRAINT chk_usuario_provider
       CHECK (auth_provider IN ('LOCAL', 'GMAIL'));
     `,
@@ -63,7 +93,6 @@ async function applySchemaAndSeed(): Promise<void> {
 
   await safeQuery(
     `
-    ALTER TABLE public.usuario DROP CONSTRAINT IF EXISTS chk_usuario_rol;
     ALTER TABLE public.usuario ADD CONSTRAINT chk_usuario_rol
       CHECK (rol IN ('ADMINISTRADOR', 'RECEPCION', 'COCINA', 'MOTORIZADO', 'CLIENTE'));
     `,
@@ -131,7 +160,25 @@ async function applySchemaAndSeed(): Promise<void> {
 
   await safeQuery(
     `
-    ALTER TABLE public.pedido DROP CONSTRAINT IF EXISTS chk_pedido_estado;
+    DO $$
+    DECLARE r RECORD;
+    BEGIN
+      FOR r IN
+        SELECT conname
+        FROM pg_constraint
+        WHERE conrelid = 'public.pedido'::regclass
+          AND contype = 'c'
+          AND pg_get_constraintdef(oid) ILIKE '%estado%'
+      LOOP
+        EXECUTE format('ALTER TABLE public.pedido DROP CONSTRAINT IF EXISTS %I', r.conname);
+      END LOOP;
+    END $$;
+    `,
+    "pedido.drop_old_checks"
+  );
+
+  await safeQuery(
+    `
     ALTER TABLE public.pedido ADD CONSTRAINT chk_pedido_estado
       CHECK (estado IN (
         'PENDIENTE',
@@ -180,7 +227,28 @@ async function applySchemaAndSeed(): Promise<void> {
 
   await safeQuery(
     `
-    ALTER TABLE public.pedido_estado_historial DROP CONSTRAINT IF EXISTS chk_historial_estado_nuevo;
+    DO $$
+    DECLARE r RECORD;
+    BEGIN
+      FOR r IN
+        SELECT conname
+        FROM pg_constraint
+        WHERE conrelid = 'public.pedido_estado_historial'::regclass
+          AND contype = 'c'
+          AND (
+            pg_get_constraintdef(oid) ILIKE '%estado_nuevo%'
+            OR pg_get_constraintdef(oid) ILIKE '%estado_anterior%'
+          )
+      LOOP
+        EXECUTE format('ALTER TABLE public.pedido_estado_historial DROP CONSTRAINT IF EXISTS %I', r.conname);
+      END LOOP;
+    END $$;
+    `,
+    "historial.drop_old_checks"
+  );
+
+  await safeQuery(
+    `
     ALTER TABLE public.pedido_estado_historial ADD CONSTRAINT chk_historial_estado_nuevo
       CHECK (estado_nuevo IN (
         'PENDIENTE',
@@ -197,7 +265,6 @@ async function applySchemaAndSeed(): Promise<void> {
 
   await safeQuery(
     `
-    ALTER TABLE public.pedido_estado_historial DROP CONSTRAINT IF EXISTS chk_historial_estado_anterior;
     ALTER TABLE public.pedido_estado_historial ADD CONSTRAINT chk_historial_estado_anterior
       CHECK (
         estado_anterior IS NULL OR estado_anterior IN (
@@ -214,7 +281,7 @@ async function applySchemaAndSeed(): Promise<void> {
     "historial.chk_anterior"
   );
 
-  // 7. Sembrar cuentas iniciales por rol solo si aún no existen en la BD
+  // 7. Sembrar cuentas iniciales por rol sin depender de ON CONFLICT
   const defaultHash = await bcrypt.hash("12345678", 10);
   const seedAccounts = [
     {
@@ -267,10 +334,19 @@ async function applySchemaAndSeed(): Promise<void> {
   for (const acc of seedAccounts) {
     try {
       const existing = await pool.query<{ id_usuario: number }>(
-        `SELECT id_usuario FROM public.usuario WHERE LOWER(nombre_usuario) = LOWER($1) OR LOWER(email) = LOWER($2) LIMIT 1;`,
+        `
+        SELECT id_usuario
+        FROM public.usuario
+        WHERE LOWER(nombre_usuario) = LOWER($1)
+           OR (email IS NOT NULL AND LOWER(email) = LOWER($2))
+        LIMIT 1;
+        `,
         [acc.nombreUsuario, acc.email]
       );
-      if (existing.rows.length === 0) {
+
+      let userId: number | null = existing.rows[0]?.id_usuario ?? null;
+
+      if (!userId) {
         const inserted = await pool.query<{ id_usuario: number }>(
           `
           INSERT INTO public.usuario (
@@ -282,32 +358,33 @@ async function applySchemaAndSeed(): Promise<void> {
             password_hash
           )
           VALUES ($1, $2, $3, 'LOCAL', $4, $5)
-          ON CONFLICT (nombre_usuario) DO NOTHING
           RETURNING id_usuario;
           `,
           [acc.nombreUsuario, acc.nombreCompleto, acc.email, acc.rol, defaultHash]
         );
+        userId = inserted.rows[0]?.id_usuario ?? null;
+      }
 
-        if (acc.rol === "CLIENTE" && inserted.rows[0]) {
+      if (acc.rol === "CLIENTE" && userId) {
+        const existingCli = await pool.query<{ id_cliente: number }>(
+          `SELECT id_cliente FROM public.cliente WHERE id_usuario = $1 LIMIT 1;`,
+          [userId]
+        );
+        if (existingCli.rows.length === 0) {
           await pool.query(
             `
             INSERT INTO public.cliente (id_usuario, nombre, email, telefono, direccion, distrito)
-            VALUES ($1, $2, $3, $4, $5, $6)
-            ON CONFLICT DO NOTHING;
+            VALUES ($1, $2, $3, $4, $5, $6);
             `,
-            [
-              inserted.rows[0].id_usuario,
-              acc.nombreCompleto,
-              acc.email,
-              acc.telefono,
-              acc.direccion,
-              acc.distrito
-            ]
+            [userId, acc.nombreCompleto, acc.email, acc.telefono, acc.direccion, acc.distrito]
           );
         }
       }
     } catch (err) {
-      console.warn(`[ensureSchema] Seed omitido (${acc.nombreUsuario}):`, err instanceof Error ? err.message : err);
+      console.warn(
+        `[ensureSchema] Seed omitido (${acc.nombreUsuario}):`,
+        err instanceof Error ? err.message : err
+      );
     }
   }
 }
