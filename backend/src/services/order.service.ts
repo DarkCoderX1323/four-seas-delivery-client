@@ -1,5 +1,6 @@
 import {
   assignMotorizadoInDb,
+  dispatchOrderInDb,
   findActiveMotorizados,
   confirmOrderPaymentInDb,
   createOrderInDb,
