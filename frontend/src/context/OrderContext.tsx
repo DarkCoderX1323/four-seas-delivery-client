@@ -282,7 +282,7 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     emailDestino: string
   ): Promise<{ success: boolean; message: string; comprobanteId?: string }> => {
     const cleanEmail = emailDestino.trim().toLowerCase();
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(cleanEmail)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return {
         success: false,
         message: "Ingresa un correo electrónico válido para continuar."
