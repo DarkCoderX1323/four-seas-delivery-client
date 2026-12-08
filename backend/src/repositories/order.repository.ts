@@ -804,6 +804,69 @@ export const findActiveMotorizados = async (): Promise<MotorizadoRecord[]> => {
   }));
 };
 
+export const dispatchOrderInDb = async (
+  idPedido: number,
+  idMotorizado: number,
+  idUsuarioActor: number,
+  nota?: string
+): Promise<OrderRecord | null> => {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    const orderRes = await client.query<{ estado: string }>(
+      `SELECT estado FROM public.pedido WHERE id_pedido = $1 FOR UPDATE;`,
+      [idPedido]
+    );
+    if (!orderRes.rows[0]) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+    const estadoAnterior = orderRes.rows[0].estado;
+    if (estadoAnterior !== "LISTO_PARA_ENTREGA") {
+      throw new Error("Solo se puede despachar un pedido listo para entrega");
+    }
+
+    const riderRes = await client.query<{ nombre_completo: string }>(
+      `SELECT nombre_completo
+       FROM public.usuario
+       WHERE id_usuario = $1 AND UPPER(rol) = 'MOTORIZADO' AND activo = TRUE
+       FOR UPDATE;`,
+      [idMotorizado]
+    );
+    if (!riderRes.rows[0]) {
+      throw new Error("El motorizado no existe, está inactivo o no tiene el rol requerido");
+    }
+
+    const riderName = riderRes.rows[0].nombre_completo;
+    await client.query(
+      `UPDATE public.pedido
+       SET id_motorizado = $2, estado = 'EN_CAMINO'
+       WHERE id_pedido = $1;`,
+      [idPedido, idMotorizado]
+    );
+    await client.query(
+      `INSERT INTO public.pedido_estado_historial
+       (id_pedido, id_usuario, estado_anterior, estado_nuevo, nota)
+       VALUES ($1, $2, $3, 'EN_CAMINO', $4);`,
+      [
+        idPedido,
+        idUsuarioActor,
+        estadoAnterior,
+        nota?.trim() || `Pedido despachado con ${riderName}`
+      ]
+    );
+
+    await client.query("COMMIT");
+    return await findOrderById(idPedido);
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
 export const assignMotorizadoInDb = async (
   idPedido: number,
   idMotorizado: number,
