@@ -161,6 +161,16 @@ export const updateProfileController = async (
 
     return res.status(200).json({ status: "success", data: updated });
   } catch (error) {
+    const databaseError = error as { code?: string; constraint?: string };
+    if (
+      databaseError.code === "23505" &&
+      databaseError.constraint === "idx_usuario_email_unique"
+    ) {
+      return res.status(409).json({
+        status: "error",
+        message: "El correo electrónico ya está registrado"
+      });
+    }
     console.error("Error updating profile:", error);
     return res.status(500).json({
       status: "error",
