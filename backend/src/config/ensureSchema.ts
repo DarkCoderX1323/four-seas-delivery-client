@@ -291,6 +291,36 @@ async function applySchema(): Promise<void> {
     "zona_delivery.columns"
   );
 
+  // 8. Asignación persistente de motorizado. La FK es nullable para
+  // conservar todos los pedidos existentes sin asignación.
+  await safeQuery(
+    `
+    ALTER TABLE public.pedido
+      ADD COLUMN IF NOT EXISTS id_motorizado BIGINT;
+    `,
+    "pedido.id_motorizado"
+  );
+
+  await safeQuery(
+    `
+    DO $
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'fk_pedido_motorizado'
+          AND conrelid = 'public.pedido'::regclass
+      ) THEN
+        ALTER TABLE public.pedido
+          ADD CONSTRAINT fk_pedido_motorizado
+          FOREIGN KEY (id_motorizado)
+          REFERENCES public.usuario(id_usuario)
+          ON DELETE SET NULL;
+      END IF;
+    END $;
+    `,
+    "pedido.fk_motorizado"
+  );
+
   // 7. No crear ni restablecer cuentas con credenciales predeterminadas.
   // Las cuentas del personal se gestionan desde el panel administrativo.
   // Se conservan intactos todos los usuarios existentes.
