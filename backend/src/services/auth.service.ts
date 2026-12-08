@@ -55,7 +55,7 @@ export const registerClientAccount = async (input: {
     throw new Error("El nombre de usuario o correo ya está registrado");
   }
 
-  const passwordHash = await bcrypt.hash(password, 12);
+  const passwordHash = await bcrypt.hash(password, 10);
   const profile = await createClientAccount({
     nombreUsuario,
     nombreCompleto,

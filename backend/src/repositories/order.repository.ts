@@ -83,7 +83,12 @@ export interface OrderRecord {
   }>;
 }
 
-const mapOrderRows = async (whereClause: string, params: unknown[]): Promise<OrderRecord[]> => {
+const mapOrderRows = async (
+  whereClause: string,
+  params: unknown[],
+  limit = 100
+): Promise<OrderRecord[]> => {
+  const limitParam = params.length + 1;
   const orderQuery = `
     SELECT
       p.id_pedido AS "idPedido",
@@ -121,10 +126,11 @@ const mapOrderRows = async (whereClause: string, params: unknown[]): Promise<Ord
     LEFT JOIN public.usuario u_cli ON u_cli.id_usuario = p.id_usuario_cliente
     LEFT JOIN public.comprobante comp ON comp.id_pedido = p.id_pedido
     ${whereClause}
-    ORDER BY p.fecha_hora DESC, p.id_pedido DESC;
+    ORDER BY p.fecha_hora DESC, p.id_pedido DESC
+    LIMIT $${limitParam};
   `;
 
-  const ordersRes = await pool.query(orderQuery, params);
+  const ordersRes = await pool.query(orderQuery, [...params, limit]);
   if (ordersRes.rows.length === 0) return [];
 
   const orderIds = ordersRes.rows.map((r) => r.idPedido);

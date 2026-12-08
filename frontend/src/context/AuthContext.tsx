@@ -337,8 +337,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     void syncPresence();
     const interval = window.setInterval(() => {
-      void syncPresence();
-    }, 15000);
+      if (document.visibilityState === "visible") {
+        void syncPresence();
+      }
+    }, 25000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void syncPresence();
+      }
+    };
 
     const handleStorageChange = (e: StorageEvent) => {
       if (e.key === ACTIVE_SESSIONS_KEY || e.key === CLIENT_ACCOUNTS_KEY) {
@@ -352,10 +360,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       writeActiveSessions(remaining);
     };
 
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("storage", handleStorageChange);
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => {
       window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("storage", handleStorageChange);
       window.removeEventListener("beforeunload", handleBeforeUnload);
     };

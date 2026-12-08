@@ -1,4 +1,3 @@
-
 import { Pool } from "pg";
 import dotenv from "dotenv";
 
@@ -27,7 +26,7 @@ const pool = new Pool({
         password: process.env.DB_PASSWORD,
         ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {})
       }),
-  max: 10,
+  max: Number(process.env.DB_POOL_MAX || 20),
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000
 });

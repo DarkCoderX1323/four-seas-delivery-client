@@ -244,11 +244,22 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       void syncOrdersFromApi();
     }, 0);
     const interval = window.setInterval(() => {
-      void syncOrdersFromApi();
-    }, 15000);
+      if (document.visibilityState === "visible") {
+        void syncOrdersFromApi();
+      }
+    }, 20000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void syncOrdersFromApi();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
       window.clearTimeout(timer);
       window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [isAuthenticated, user, syncOrdersFromApi]);
 
