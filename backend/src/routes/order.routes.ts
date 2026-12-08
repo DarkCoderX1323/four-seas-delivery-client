@@ -9,7 +9,8 @@ import {
   sendReceiptEmailController,
   updateOrderStatusController,
   listMotorizadosController,
-  assignMotorizadoController
+  assignMotorizadoController,
+  dispatchOrderController
 } from "../controllers/order.controller";
 
 const router = Router();
@@ -17,6 +18,7 @@ const router = Router();
 router.get("/", requireAuth, listOrdersController);
 router.get("/motorizados", requireAuth, requireRole("ADMINISTRADOR", "RECEPCION"), listMotorizadosController);
 router.patch("/:id/motorizado", requireAuth, requireRole("ADMINISTRADOR", "RECEPCION"), assignMotorizadoController);
+router.patch("/:id/dispatch", requireAuth, requireRole("ADMINISTRADOR", "RECEPCION"), dispatchOrderController);
 router.get("/:id", requireAuth, getOrderByIdController);
 
 // El checkout web solo admite cuentas de cliente autenticadas.
