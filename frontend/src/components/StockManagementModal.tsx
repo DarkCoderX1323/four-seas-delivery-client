@@ -12,7 +12,7 @@ interface StockManagementModalProps {
 interface InlinePriceEditorProps {
   idProducto: string;
   currentPrice: string;
-  onSave: (id: string, newPrice: string) => void;
+  onSave: (id: string, newPrice: string) => Promise<void>;
   onFeedback: (msg: string) => void;
 }
 
@@ -37,7 +37,7 @@ const InlinePriceEditor: React.FC<InlinePriceEditorProps> = ({
     }
   }, [editing]);
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     const val = parseFloat(draft.replace(",", "."));
     if (isNaN(val) || val <= 0) {
       onFeedback("⚠️ Precio inválido. Ingresa un monto mayor a S/ 0.00");
@@ -48,9 +48,13 @@ const InlinePriceEditor: React.FC<InlinePriceEditorProps> = ({
       return;
     }
     const formatted = val.toFixed(2);
-    onSave(idProducto, formatted);
-    onFeedback(`✅ Precio actualizado a S/ ${formatted}`);
-    setEditing(false);
+    try {
+      await onSave(idProducto, formatted);
+      onFeedback(`✅ Precio actualizado a S/ ${formatted}`);
+      setEditing(false);
+    } catch (error) {
+      onFeedback(error instanceof Error ? `❌ ${error.message}` : "❌ No se pudo actualizar el precio.");
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -145,20 +149,24 @@ export const StockManagementModal: React.FC<StockManagementModalProps> = ({
     setTimeout(() => setFeedbackMsg(null), 3500);
   };
 
-  const handleToggle = (idProducto: string, nombre: string, currentlyAvailable: boolean) => {
-    toggleProductAvailability(idProducto);
-    const newState = !currentlyAvailable;
-    triggerFeedback(
-      newState
+  const handleToggle = async (idProducto: string, nombre: string, currentlyAvailable: boolean) => {
+    try {
+      await toggleProductAvailability(idProducto);
+      triggerFeedback(!currentlyAvailable
         ? `🟢 "${nombre}" ahora está DISPONIBLE para pedidos`
-        : `🔴 "${nombre}" marcado como AGOTADO por hoy`
-    );
+        : `🔴 "${nombre}" marcado como AGOTADO por hoy`);
+    } catch (error) {
+      triggerFeedback(error instanceof Error ? `❌ ${error.message}` : "❌ No se pudo actualizar el stock.");
+    }
   };
 
-  const handleResetAll = () => {
+  const handleResetAll = async () => {
     if (window.confirm("¿Deseas restablecer TODOS los platos del menú como DISPONIBLES?")) {
-      resetAllProductsAvailability();
-      triggerFeedback("✓ Todo el menú ha sido restablecido a DISPONIBLE.");
+      void resetAllProductsAvailability().then(() => {
+        triggerFeedback("✓ Todo el menú ha sido restablecido a DISPONIBLE.");
+      }).catch((error) => {
+        triggerFeedback(error instanceof Error ? `❌ ${error.message}` : "❌ No se pudo restablecer el stock.");
+      });
     }
   };
 
@@ -467,7 +475,7 @@ export const StockManagementModal: React.FC<StockManagementModalProps> = ({
                       <button
                         type="button"
                         className={`btn-stock-toggle ${isAvail ? "toggle-avail" : "toggle-soldout"}`}
-                        onClick={() => handleToggle(p.idProducto, p.nombre, isAvail)}
+                        onClick={() => { void handleToggle(p.idProducto, p.nombre, isAvail); }}
                         title={isAvail ? "Clic para marcar como AGOTADO HOY" : "Clic para marcar como DISPONIBLE"}
                       >
                         {isAvail ? (
@@ -489,8 +497,11 @@ export const StockManagementModal: React.FC<StockManagementModalProps> = ({
                           title={`Eliminar "${p.nombre}" de la carta`}
                           onClick={() => {
                             if (window.confirm(`¿Eliminar "${p.nombre}" de la carta?`)) {
-                              deleteProduct(p.idProducto);
-                              triggerFeedback(`🗑️ Plato "${p.nombre}" eliminado de la carta.`);
+                              void deleteProduct(p.idProducto).then(() => {
+                                triggerFeedback(`🗑️ Plato "${p.nombre}" retirado de la carta.`);
+                              }).catch((error) => {
+                                triggerFeedback(error instanceof Error ? `❌ ${error.message}` : "❌ No se pudo retirar el plato.");
+                              });
                             }
                           }}
                         >
