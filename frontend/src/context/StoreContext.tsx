@@ -8,6 +8,12 @@ import {
 } from "../services/product.service";
 import { getCategories } from "../services/category.service";
 import { MOCK_PRODUCTS, MOCK_CATEGORIES } from "../services/mockData";
+import {
+  getDeliveryZonesApi,
+  createDeliveryZoneApi,
+  updateDeliveryZoneApi,
+  deleteDeliveryZoneApi
+} from "../services/delivery-zone.service";
 
 export interface DeliveryZone {
   id: string;
@@ -48,12 +54,13 @@ interface StoreContextType {
   deliveryZones: DeliveryZone[];
   freeDeliveryThreshold: number;
   setFreeDeliveryThreshold: (amount: number) => void;
-  updateZoneTarifa: (id: string, tarifa: number) => void;
-  updateZoneDetails: (zone: DeliveryZone) => void;
-  toggleZoneActive: (id: string) => void;
-  addDeliveryZone: (newZone: Omit<DeliveryZone, "id">) => void;
-  deleteDeliveryZone: (id: string) => void;
-  resetDefaultZones: () => void;
+  refreshDeliveryZones: () => Promise<void>;
+  updateZoneTarifa: (id: string, tarifa: number) => Promise<void>;
+  updateZoneDetails: (zone: DeliveryZone) => Promise<void>;
+  toggleZoneActive: (id: string) => Promise<void>;
+  addDeliveryZone: (newZone: Omit<DeliveryZone, "id">) => Promise<void>;
+  deleteDeliveryZone: (id: string) => Promise<void>;
+  resetDefaultZones: () => Promise<void>;
 }
 
 const STORE_OPEN_KEY = "four_seas_store_open_status_v1";
@@ -63,7 +70,6 @@ const STORE_PRICES_KEY = "four_seas_products_prices_v1";
 const STORE_CUSTOM_PRODUCTS_KEY = "four_seas_custom_products_v1";
 const STORE_CUSTOM_CATEGORIES_KEY = "four_seas_custom_categories_v1";
 const STORE_DELETED_PRODUCTS_KEY = "four_seas_deleted_products_v1";
-const STORE_ZONES_KEY = "four_seas_delivery_zones_v2";
 const STORE_FREE_DELIVERY_KEY = "four_seas_free_delivery_v1";
 
 function readJsonStorage<T>(key: string, fallback: T): T {
@@ -74,19 +80,6 @@ function readJsonStorage<T>(key: string, fallback: T): T {
     return fallback;
   }
 }
-
-const DEFAULT_ZONES: DeliveryZone[] = [
-  { id: "1", nombre: "San Borja (Sede Principal)", tarifa: 4.0, tiempoEstimado: "25 - 35 min", pedidoMinimo: 20.0, activa: true },
-  { id: "2", nombre: "Surquillo", tarifa: 5.0, tiempoEstimado: "25 - 35 min", pedidoMinimo: 25.0, activa: true },
-  { id: "3", nombre: "San Isidro", tarifa: 5.5, tiempoEstimado: "30 - 40 min", pedidoMinimo: 25.0, activa: true },
-  { id: "4", nombre: "Miraflores", tarifa: 5.5, tiempoEstimado: "30 - 45 min", pedidoMinimo: 30.0, activa: true },
-  { id: "5", nombre: "Santiago de Surco", tarifa: 6.0, tiempoEstimado: "35 - 45 min", pedidoMinimo: 30.0, activa: true },
-  { id: "6", nombre: "La Victoria", tarifa: 5.5, tiempoEstimado: "30 - 45 min", pedidoMinimo: 25.0, activa: true },
-  { id: "7", nombre: "Lince", tarifa: 6.0, tiempoEstimado: "35 - 50 min", pedidoMinimo: 30.0, activa: true },
-  { id: "8", nombre: "Jesús María", tarifa: 6.5, tiempoEstimado: "40 - 50 min", pedidoMinimo: 35.0, activa: true },
-  { id: "9", nombre: "Magdalena del Mar", tarifa: 7.0, tiempoEstimado: "40 - 55 min", pedidoMinimo: 35.0, activa: true },
-  { id: "10", nombre: "San Miguel", tarifa: 7.5, tiempoEstimado: "45 - 60 min", pedidoMinimo: 40.0, activa: true }
-];
 
 const StoreContext = createContext<StoreContextType | undefined>(undefined);
 
@@ -112,20 +105,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [loading, setLoading] = useState<boolean>(true);
   const [isLiveApi, setIsLiveApi] = useState<boolean>(false);
 
-  // 3. Zonas de Cobertura y Delivery
-  const [deliveryZones, setDeliveryZones] = useState<DeliveryZone[]>(() => {
-    const saved = localStorage.getItem(STORE_ZONES_KEY);
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch {
-        // Fallback si JSON está corrupto
-      }
-    }
-    return DEFAULT_ZONES;
-  });
-
+  // 3. Zonas de cobertura: PostgreSQL es la fuente de verdad.
+  const [deliveryZones, setDeliveryZones] = useState<DeliveryZone[]>([]);
   const [freeDeliveryThreshold, setFreeDeliveryThresholdState] = useState<number>(() => {
     const saved = localStorage.getItem(STORE_FREE_DELIVERY_KEY);
     return saved !== null ? parseFloat(saved) : 80.0;
@@ -136,40 +117,41 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     localStorage.setItem(STORE_FREE_DELIVERY_KEY, amount.toString());
   };
 
-  const saveZones = (zones: DeliveryZone[]) => {
+  const refreshDeliveryZones = async () => {
+    const zones = await getDeliveryZonesApi();
     setDeliveryZones(zones);
-    localStorage.setItem(STORE_ZONES_KEY, JSON.stringify(zones));
   };
 
-  const updateZoneTarifa = (id: string, tarifa: number) => {
-    const updated = deliveryZones.map((z) => (z.id === id ? { ...z, tarifa } : z));
-    saveZones(updated);
+  const updateZoneTarifa = async (id: string, tarifa: number) => {
+    const updated = await updateDeliveryZoneApi(id, { tarifa });
+    setDeliveryZones((prev) => prev.map((zone) => zone.id === id ? updated : zone));
   };
 
-  const updateZoneDetails = (zone: DeliveryZone) => {
-    const updated = deliveryZones.map((z) => (z.id === zone.id ? zone : z));
-    saveZones(updated);
+  const updateZoneDetails = async (zone: DeliveryZone) => {
+    const updated = await updateDeliveryZoneApi(zone.id, zone);
+    setDeliveryZones((prev) => prev.map((item) => item.id === zone.id ? updated : item));
   };
 
-  const toggleZoneActive = (id: string) => {
-    const updated = deliveryZones.map((z) => (z.id === id ? { ...z, activa: !z.activa } : z));
-    saveZones(updated);
+  const toggleZoneActive = async (id: string) => {
+    const current = deliveryZones.find((zone) => zone.id === id);
+    if (!current) throw new Error("Zona no encontrada");
+    const updated = await updateDeliveryZoneApi(id, { activa: !current.activa });
+    setDeliveryZones((prev) => prev.map((zone) => zone.id === id ? updated : zone));
   };
 
-  const addDeliveryZone = (newZone: Omit<DeliveryZone, "id">) => {
-    const id = Date.now().toString();
-    const created: DeliveryZone = { ...newZone, id };
-    saveZones([...deliveryZones, created]);
+  const addDeliveryZone = async (newZone: Omit<DeliveryZone, "id">) => {
+    const created = await createDeliveryZoneApi(newZone);
+    setDeliveryZones((prev) => [...prev, created]);
   };
 
-  const deleteDeliveryZone = (id: string) => {
-    const updated = deliveryZones.filter((z) => z.id !== id);
-    saveZones(updated);
+  const deleteDeliveryZone = async (id: string) => {
+    await deleteDeliveryZoneApi(id);
+    setDeliveryZones((prev) => prev.filter((zone) => zone.id !== id));
   };
 
-  const resetDefaultZones = () => {
-    saveZones(DEFAULT_ZONES);
-  };
+  // La opción antigua "restaurar predeterminadas" ya no inserta datos demo.
+  // Solo vuelve a consultar la configuración real guardada en PostgreSQL.
+  const resetDefaultZones = refreshDeliveryZones;
 
   const mergeCatalogWithLocalOverrides = (
     baseCats: Category[],
@@ -224,7 +206,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   useEffect(() => {
-    refreshCatalog();
+    void refreshCatalog();
+    void refreshDeliveryZones().catch((error) => {
+      console.error("No se pudieron cargar las zonas de delivery:", error);
+    });
   }, []);
 
   const toggleStoreOpen = (forceState?: boolean) => {
@@ -436,6 +421,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         outOfStockCount,
         deliveryZones,
         freeDeliveryThreshold,
+        refreshDeliveryZones,
         setFreeDeliveryThreshold,
         updateZoneTarifa,
         updateZoneDetails,
