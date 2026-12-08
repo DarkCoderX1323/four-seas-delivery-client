@@ -1,6 +1,8 @@
 import userRoutes from "./routes/user.routes";
 import express from "express";
+import { gzipSync } from "node:zlib";
 import pool from "./config/database";
+import { ensureSchemaReady } from "./config/ensureSchema";
 
 import productRoutes from "./routes/product.routes";
 import categoryRoutes from "./routes/category.routes";
@@ -9,23 +11,52 @@ import orderRoutes from "./routes/order.routes";
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
+app.set("trust proxy", 1);
 
 // ======================================================
 // MIDDLEWARES
 // ======================================================
 
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
   res.header("Access-Control-Allow-Origin", "*");
   res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, PATCH, OPTIONS");
   res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization");
-  if (_req.method === "OPTIONS") {
+  if (req.method === "OPTIONS") {
     res.sendStatus(204);
     return;
   }
+
+  // Compresión gzip ligera para respuestas JSON grandes (catálogo/pedidos)
+  const acceptEncoding = String(req.headers["accept-encoding"] || "");
+  if (acceptEncoding.includes("gzip")) {
+    const originalJson = res.json.bind(res);
+    res.json = ((body: unknown) => {
+      const payload = JSON.stringify(body);
+      if (payload.length >= 1024 && !res.headersSent) {
+        const compressed = gzipSync(Buffer.from(payload, "utf8"));
+        res.setHeader("Content-Encoding", "gzip");
+        res.setHeader("Vary", "Accept-Encoding");
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        return res.send(compressed);
+      }
+      return originalJson(body);
+    }) as typeof res.json;
+  }
+
   next();
 });
 
 app.use(express.json({ limit: "5mb" }));
+
+// Garantizar migraciones de esquema en la base de datos conectada
+app.use(async (_req, _res, next) => {
+  try {
+    await ensureSchemaReady();
+  } catch (err) {
+    console.error("Schema sync warning:", err);
+  }
+  next();
+});
 
 // ======================================================
 // ROUTES
@@ -54,6 +85,7 @@ app.get("/api/health", async (_req, res) => {
 
     res.status(200).json({
       status: "healthy",
+      features: ["auth", "orders", "clients-analytics", "ensureSchema"],
       connection: result.rows[0]
     });
 

@@ -3,42 +3,64 @@ import { signAuthToken } from "../middleware/auth.middleware";
 import {
   createClientAccount,
   findAuthProfileById,
-  findAuthUserByUsername,
+  findAuthUserByUsernameOrEmail,
+  findClientsTraceability,
+  touchUserActivity,
   updateUserProfile
 } from "../repositories/auth.repository";
 
 export const registerClientAccount = async (input: {
-  nombreUsuario: string;
+  nombreUsuario?: string;
   nombreCompleto: string;
+  email: string;
+  authProvider?: "LOCAL" | "GMAIL";
   password: string;
   telefono?: string;
   direccion?: string;
   distrito?: string;
 }) => {
-  const nombreUsuario = input.nombreUsuario.trim().toLowerCase();
+  const email = input.email.trim().toLowerCase();
+  const authProvider: "LOCAL" | "GMAIL" =
+    input.authProvider || (email.endsWith("@gmail.com") ? "GMAIL" : "LOCAL");
+  const nombreUsuario = (
+    input.nombreUsuario?.trim() ||
+    email.split("@")[0]?.replace(/[^a-z0-9_-]/gi, "_") ||
+    ""
+  ).toLowerCase();
   const nombreCompleto = input.nombreCompleto.trim();
   const password = input.password;
   const telefono = (input.telefono || "").trim() || "999888777";
   const direccion = (input.direccion || "").trim() || "Lima";
   const distrito = (input.distrito || "").trim() || "San Isidro";
 
-  if (!nombreUsuario || !nombreCompleto || !password) {
-    throw new Error("Los campos usuario, nombre y contraseña son obligatorios");
+  if (!nombreUsuario || !nombreCompleto || !email || !password) {
+    throw new Error("Los campos usuario, correo, nombre y contraseña son obligatorios");
+  }
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error("El correo electrónico no es válido");
+  }
+
+  if (authProvider === "GMAIL" && !email.endsWith("@gmail.com")) {
+    throw new Error("Para registrarte con Gmail debes usar un correo @gmail.com");
   }
 
   if (password.length < 6) {
     throw new Error("La contraseña debe tener al menos 6 caracteres");
   }
 
-  const existing = await findAuthUserByUsername(nombreUsuario);
-  if (existing) {
-    throw new Error("El nombre de usuario ya está registrado");
+  const existingUser = await findAuthUserByUsernameOrEmail(nombreUsuario);
+  const existingEmail = await findAuthUserByUsernameOrEmail(email);
+  if (existingUser || existingEmail) {
+    throw new Error("El nombre de usuario o correo ya está registrado");
   }
 
-  const passwordHash = await bcrypt.hash(password, 12);
+  const passwordHash = await bcrypt.hash(password, 10);
   const profile = await createClientAccount({
     nombreUsuario,
     nombreCompleto,
+    email,
+    authProvider,
     passwordHash,
     telefono,
     direccion,
@@ -52,19 +74,23 @@ export const registerClientAccount = async (input: {
     rol: profile.rol
   });
 
-  return { token, user: profile };
+  return {
+    token,
+    user: profile,
+    message: `Registro realizado con éxito. ¡Bienvenido(a), ${profile.nombreCompleto}!`
+  };
 };
 
 export const loginAccount = async (input: {
   nombreUsuario: string;
   password: string;
 }) => {
-  const nombreUsuario = input.nombreUsuario.trim().toLowerCase();
-  if (!nombreUsuario || !input.password) {
-    throw new Error("Ingresa tu usuario y contraseña");
+  const identifier = input.nombreUsuario.trim().toLowerCase();
+  if (!identifier || !input.password) {
+    throw new Error("Ingresa tu usuario o correo y tu contraseña");
   }
 
-  const user = await findAuthUserByUsername(nombreUsuario);
+  const user = await findAuthUserByUsernameOrEmail(identifier);
   if (!user || !user.activo) {
     throw new Error("Credenciales incorrectas");
   }
@@ -75,6 +101,7 @@ export const loginAccount = async (input: {
   }
 
   const { passwordHash: _removed, ...profile } = user;
+  await touchUserActivity(Number(profile.idUsuario), true);
   const token = signAuthToken({
     idUsuario: profile.idUsuario,
     nombreUsuario: profile.nombreUsuario,
@@ -82,7 +109,11 @@ export const loginAccount = async (input: {
     rol: profile.rol
   });
 
-  return { token, user: profile };
+  return {
+    token,
+    user: profile,
+    message: `Inicio de sesión exitoso. ¡Bienvenido(a), ${profile.nombreCompleto}!`
+  };
 };
 
 export const getAccountProfile = async (idUsuario: number) => {
@@ -97,6 +128,7 @@ export const editAccountProfile = async (
   idUsuario: number,
   input: {
     nombreCompleto: string;
+    email?: string;
     telefono?: string;
     direccion?: string;
     distrito?: string;
@@ -107,6 +139,11 @@ export const editAccountProfile = async (
     throw new Error("El nombre completo es obligatorio");
   }
 
+  const cleanEmail = input.email?.trim().toLowerCase();
+  if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new Error("El correo electrónico no es válido");
+  }
+
   const current = await findAuthProfileById(idUsuario);
   if (!current) {
     throw new Error("Usuario no encontrado");
@@ -114,6 +151,7 @@ export const editAccountProfile = async (
 
   const updated = await updateUserProfile(idUsuario, {
     nombreCompleto,
+    email: cleanEmail ?? current.email,
     telefono: (input.telefono ?? current.telefono ?? "").trim() || "999888777",
     direccion: (input.direccion ?? current.direccion ?? "").trim() || "Lima",
     distrito: (input.distrito ?? current.distrito ?? "").trim() || "San Isidro"
@@ -124,4 +162,12 @@ export const editAccountProfile = async (
   }
 
   return updated;
+};
+
+export const pingUserSession = async (idUsuario: number) => {
+  await touchUserActivity(idUsuario, false);
+};
+
+export const getClientsAnalytics = async () => {
+  return await findClientsTraceability();
 };

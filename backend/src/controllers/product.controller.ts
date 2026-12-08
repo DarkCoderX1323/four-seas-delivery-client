@@ -1,10 +1,17 @@
 import { Request, Response } from "express";
+import {
+  getCachedValue,
+  invalidateCatalogCache,
+  setCachedValue
+} from "../config/cache";
 import { AuthenticatedRequest } from "../middleware/auth.middleware";
 import {
   createProduct,
   getProducts,
   updateProduct
 } from "../services/product.service";
+
+const PRODUCTS_CACHE_TTL_MS = 45_000;
 
 export const listProducts = async (
   req: Request,
@@ -32,8 +39,15 @@ export const listProducts = async (
     }
 
     const includeUnavailable = req.query.includeUnavailable === "true";
-    const products = await getProducts({ categoryId, includeUnavailable });
+    const cacheKey = `catalog:products:${categoryId ?? "all"}:${includeUnavailable ? "all" : "avail"}`;
+    const cached = getCachedValue<Awaited<ReturnType<typeof getProducts>>>(cacheKey);
+    const products =
+      cached ?? (await getProducts({ categoryId, includeUnavailable }));
+    if (!cached) {
+      setCachedValue(cacheKey, products, PRODUCTS_CACHE_TTL_MS);
+    }
 
+    res.setHeader("Cache-Control", "public, max-age=30");
     res.status(200).json({
       status: "success",
       total: products.length,
@@ -97,6 +111,7 @@ export const createProductController = async (
       disponible: typeof disponible === "boolean" ? disponible : true
     });
 
+    invalidateCatalogCache();
     res.status(201).json({
       status: "success",
       data: created
@@ -160,6 +175,7 @@ export const updateProductController = async (
       return;
     }
 
+    invalidateCatalogCache();
     res.status(200).json({
       status: "success",
       data: updated

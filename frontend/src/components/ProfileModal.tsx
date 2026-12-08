@@ -19,6 +19,7 @@ const ProfileModalForm: React.FC<ProfileModalFormProps> = ({ user, onClose }) =>
   const activeZones = deliveryZones.filter((z) => z.activa);
 
   const [nombreCompleto, setNombreCompleto] = useState(user.nombreCompleto || "");
+  const [email, setEmail] = useState(user.email || "");
   const [telefono, setTelefono] = useState(user.telefono || "");
   const [distrito, setDistrito] = useState(user.distrito || activeZones[0]?.nombre || "San Isidro");
   const [direccion, setDireccion] = useState(user.direccion || currentAddress || "");
@@ -29,11 +30,12 @@ const ProfileModalForm: React.FC<ProfileModalFormProps> = ({ user, onClose }) =>
     ? distrito
     : activeZones[0]?.nombre || distrito;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    const res = updateProfile({
+    const res = await updateProfile({
       nombreCompleto,
+      email,
       telefono,
       distrito: selectedDistrito,
       direccion
@@ -89,6 +91,17 @@ const ProfileModalForm: React.FC<ProfileModalFormProps> = ({ user, onClose }) =>
                 placeholder="Ej. Camila Navarro"
                 value={nombreCompleto}
                 onChange={(e) => setNombreCompleto(e.target.value)}
+              />
+            </div>
+
+            <div className="input-group">
+              <label htmlFor="prof_email">Correo electrónico / Gmail (para boletas)</label>
+              <input
+                id="prof_email"
+                type="email"
+                placeholder="tu_correo@gmail.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
               />
             </div>
 

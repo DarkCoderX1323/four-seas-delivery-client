@@ -33,6 +33,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   const [nombre, setNombre] = useState("");
   const [telefono, setTelefono] = useState("");
+  const [email, setEmail] = useState("");
   const [zonaId, setZonaId] = useState("");
   const [direccion, setDireccion] = useState("");
   const [referencia, setReferencia] = useState("");
@@ -73,6 +74,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       if (isAuthenticated && user) {
         setNombre(user.nombreCompleto);
         if (user.telefono) setTelefono(user.telefono);
+        if (user.email) setEmail(user.email);
         const resolvedAddress = user.direccion || currentAddress || "";
         if (resolvedAddress) setDireccion(resolvedAddress);
 
@@ -128,7 +130,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
     setIsSubmitting(true);
 
-    setTimeout(() => {
+    setTimeout(async () => {
       const ownerId =
         isAuthenticated && user ? user.id : `guest_${Date.now()}`;
       const ownerUsername =
@@ -136,39 +138,45 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           ? user.nombreUsuario.trim().toLowerCase()
           : ownerId;
 
-      // Registrar el pedido en el OrderContext centralizado vinculado al cliente
-      const created = createOrder({
-        clienteId: ownerId,
-        clienteUsuario: ownerUsername,
-        cliente: {
-          nombre: nombre.trim(),
-          telefono: telefono.trim(),
-          direccion: direccion.trim(),
-          referencia: referencia.trim() || undefined,
-          distrito: currentZone.nombre
-        },
-        items: cart.map((item) => ({
-          idProducto: item.product.idProducto,
-          nombre: item.product.nombre,
-          precio: parseFloat(item.product.precio) || 0,
-          cantidad: item.quantity,
-          observaciones: item.notes
-        })),
-        subtotal,
-        costoEnvio,
-        total: grandTotal,
-        metodoPago,
-        montoEfectivo: metodoPago === "EFECTIVO" ? montoEfectivo : undefined,
-        comentarios: comentarios.trim() || undefined
-      });
+      try {
+        // Registrar el pedido en el OrderContext centralizado vinculado al cliente
+        const created = await createOrder({
+          clienteId: ownerId,
+          clienteUsuario: ownerUsername,
+          cliente: {
+            nombre: nombre.trim(),
+            telefono: telefono.trim(),
+            email: email.trim() || undefined,
+            direccion: direccion.trim(),
+            referencia: referencia.trim() || undefined,
+            distrito: currentZone.nombre
+          },
+          items: cart.map((item) => ({
+            idProducto: item.product.idProducto,
+            nombre: item.product.nombre,
+            precio: parseFloat(item.product.precio) || 0,
+            cantidad: item.quantity,
+            observaciones: item.notes
+          })),
+          subtotal,
+          costoEnvio,
+          total: grandTotal,
+          metodoPago,
+          montoEfectivo: metodoPago === "EFECTIVO" ? montoEfectivo : undefined,
+          comentarios: comentarios.trim() || undefined
+        });
 
-      setConfirmedId(created.idPedido);
-      setConfirmedTotal(created.total);
-      clearCart();
-      setIsSubmitting(false);
+        setConfirmedId(created.idPedido);
+        setConfirmedTotal(created.total);
+        clearCart();
 
-      if (onOrderCreated) {
-        onOrderCreated(created.idPedido);
+        if (onOrderCreated) {
+          onOrderCreated(created.idPedido);
+        }
+      } catch {
+        alert("No se pudo registrar tu pedido en el servidor. Inténtalo nuevamente.");
+      } finally {
+        setIsSubmitting(false);
       }
     }, 600);
   };
@@ -279,6 +287,17 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     placeholder="Ej. 987 654 321"
                     value={telefono}
                     onChange={(e) => setTelefono(e.target.value)}
+                  />
+                </div>
+
+                <div className="input-group">
+                  <label htmlFor="chk_email">Correo / Gmail (para enviarte la boleta)</label>
+                  <input
+                    id="chk_email"
+                    type="email"
+                    placeholder="Ej. tu_nombre@gmail.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
                   />
                 </div>
 

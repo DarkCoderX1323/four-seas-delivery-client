@@ -1,0 +1,400 @@
+import bcrypt from "bcryptjs";
+import pool from "./database";
+
+let schemaPromise: Promise<void> | null = null;
+
+async function safeQuery(sql: string, label: string): Promise<void> {
+  try {
+    await pool.query(sql);
+  } catch (err) {
+    console.warn(`[ensureSchema] Paso omitido (${label}):`, err instanceof Error ? err.message : err);
+  }
+}
+
+async function applySchemaAndSeed(): Promise<void> {
+  // 1. Asegurar tabla y columnas de usuario (migraciones 001, 003, 004)
+  await safeQuery(
+    `
+    ALTER TABLE public.usuario
+      ADD COLUMN IF NOT EXISTS nombre_usuario VARCHAR(80),
+      ADD COLUMN IF NOT EXISTS activo BOOLEAN NOT NULL DEFAULT TRUE,
+      ADD COLUMN IF NOT EXISTS email VARCHAR(160),
+      ADD COLUMN IF NOT EXISTS auth_provider VARCHAR(20) NOT NULL DEFAULT 'LOCAL',
+      ADD COLUMN IF NOT EXISTS fecha_registro TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      ADD COLUMN IF NOT EXISTS ultimo_acceso TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS ultima_actividad TIMESTAMPTZ;
+    `,
+    "usuario.columns"
+  );
+
+  await safeQuery(
+    `
+    UPDATE public.usuario
+    SET nombre_usuario = LOWER(REGEXP_REPLACE(nombre_completo, '[^a-zA-Z0-9]+', '_', 'g')) || '_' || id_usuario
+    WHERE nombre_usuario IS NULL OR LENGTH(TRIM(nombre_usuario)) = 0;
+    `,
+    "usuario.backfill_username"
+  );
+
+  await safeQuery(
+    `
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_usuario_nombre_usuario_unique
+      ON public.usuario(LOWER(nombre_usuario)) WHERE nombre_usuario IS NOT NULL;
+    `,
+    "usuario.idx_nombre_usuario"
+  );
+
+  await safeQuery(
+    `
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_usuario_email_unique
+      ON public.usuario(LOWER(email)) WHERE email IS NOT NULL;
+    `,
+    "usuario.idx_email"
+  );
+
+  await safeQuery(
+    `
+    CREATE INDEX IF NOT EXISTS idx_usuario_ultima_actividad
+      ON public.usuario(ultima_actividad);
+    `,
+    "usuario.idx_actividad"
+  );
+
+  // Eliminar cualquier CHECK constraint previo en usuario.rol o usuario.auth_provider (sin importar su nombre autogenerado)
+  await safeQuery(
+    `
+    DO $$
+    DECLARE r RECORD;
+    BEGIN
+      FOR r IN
+        SELECT conname
+        FROM pg_constraint
+        WHERE conrelid = 'public.usuario'::regclass
+          AND contype = 'c'
+          AND (
+            pg_get_constraintdef(oid) ILIKE '%rol%'
+            OR pg_get_constraintdef(oid) ILIKE '%auth_provider%'
+          )
+      LOOP
+        EXECUTE format('ALTER TABLE public.usuario DROP CONSTRAINT IF EXISTS %I', r.conname);
+      END LOOP;
+    END $$;
+    `,
+    "usuario.drop_old_checks"
+  );
+
+  await safeQuery(
+    `
+    ALTER TABLE public.usuario ADD CONSTRAINT chk_usuario_provider
+      CHECK (auth_provider IN ('LOCAL', 'GMAIL'));
+    `,
+    "usuario.chk_provider"
+  );
+
+  await safeQuery(
+    `
+    ALTER TABLE public.usuario ADD CONSTRAINT chk_usuario_rol
+      CHECK (rol IN ('ADMINISTRADOR', 'RECEPCION', 'COCINA', 'MOTORIZADO', 'CLIENTE'));
+    `,
+    "usuario.chk_rol"
+  );
+
+  // 2. Cliente vinculado a usuario
+  await safeQuery(
+    `
+    ALTER TABLE public.cliente
+      ADD COLUMN IF NOT EXISTS id_usuario BIGINT,
+      ADD COLUMN IF NOT EXISTS email VARCHAR(160),
+      ADD COLUMN IF NOT EXISTS distrito VARCHAR(100) NOT NULL DEFAULT 'San Isidro';
+    `,
+    "cliente.columns"
+  );
+
+  await safeQuery(
+    `
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_cliente_usuario_unique
+      ON public.cliente(id_usuario) WHERE id_usuario IS NOT NULL;
+    `,
+    "cliente.idx_usuario"
+  );
+
+  // 3. Producto
+  await safeQuery(
+    `
+    ALTER TABLE public.producto
+      ADD COLUMN IF NOT EXISTS descripcion VARCHAR(300),
+      ADD COLUMN IF NOT EXISTS imagen TEXT;
+    `,
+    "producto.columns"
+  );
+
+  // 4. Pedido
+  await safeQuery(
+    `
+    ALTER TABLE public.pedido
+      ADD COLUMN IF NOT EXISTS id_usuario_cliente BIGINT,
+      ADD COLUMN IF NOT EXISTS referencia_entrega VARCHAR(250),
+      ADD COLUMN IF NOT EXISTS distrito_entrega VARCHAR(100) NOT NULL DEFAULT 'San Isidro',
+      ADD COLUMN IF NOT EXISTS email_cliente VARCHAR(160),
+      ADD COLUMN IF NOT EXISTS subtotal NUMERIC(10,2) NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS costo_envio NUMERIC(10,2) NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS comentarios TEXT,
+      ADD COLUMN IF NOT EXISTS pago_confirmado BOOLEAN NOT NULL DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS pago_confirmado_por VARCHAR(150),
+      ADD COLUMN IF NOT EXISTS fecha_pago_confirmado TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS motivo_no_entrega VARCHAR(200),
+      ADD COLUMN IF NOT EXISTS detalle_no_entrega TEXT,
+      ADD COLUMN IF NOT EXISTS evidencia_foto TEXT,
+      ADD COLUMN IF NOT EXISTS evidencia_nombre VARCHAR(255);
+    `,
+    "pedido.columns"
+  );
+
+  await safeQuery(
+    `
+    CREATE INDEX IF NOT EXISTS idx_pedido_usuario_cliente
+      ON public.pedido(id_usuario_cliente);
+    `,
+    "pedido.idx_cliente"
+  );
+
+  await safeQuery(
+    `
+    DO $$
+    DECLARE r RECORD;
+    BEGIN
+      FOR r IN
+        SELECT conname
+        FROM pg_constraint
+        WHERE conrelid = 'public.pedido'::regclass
+          AND contype = 'c'
+          AND pg_get_constraintdef(oid) ILIKE '%estado%'
+      LOOP
+        EXECUTE format('ALTER TABLE public.pedido DROP CONSTRAINT IF EXISTS %I', r.conname);
+      END LOOP;
+    END $$;
+    `,
+    "pedido.drop_old_checks"
+  );
+
+  await safeQuery(
+    `
+    ALTER TABLE public.pedido ADD CONSTRAINT chk_pedido_estado
+      CHECK (estado IN (
+        'PENDIENTE',
+        'EN_PREPARACION',
+        'LISTO_PARA_ENTREGA',
+        'EN_CAMINO',
+        'ENTREGADO',
+        'NO_ENTREGADO',
+        'CANCELADO'
+      ));
+    `,
+    "pedido.chk_estado"
+  );
+
+  // 5. Comprobante
+  await safeQuery(
+    `
+    ALTER TABLE public.comprobante
+      ADD COLUMN IF NOT EXISTS serie_numero VARCHAR(30),
+      ADD COLUMN IF NOT EXISTS enviado_correo BOOLEAN NOT NULL DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS correo_destino VARCHAR(160),
+      ADD COLUMN IF NOT EXISTS fecha_envio_correo TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS reenvios_correo INTEGER NOT NULL DEFAULT 0;
+    `,
+    "comprobante.columns"
+  );
+
+  await safeQuery(
+    `
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_comprobante_serie_numero
+      ON public.comprobante(serie_numero) WHERE serie_numero IS NOT NULL;
+    `,
+    "comprobante.idx_serie"
+  );
+
+  // 6. Historial de estados
+  await safeQuery(
+    `
+    ALTER TABLE public.pedido_estado_historial
+      ADD COLUMN IF NOT EXISTS nota TEXT,
+      ADD COLUMN IF NOT EXISTS evidencia_foto TEXT,
+      ADD COLUMN IF NOT EXISTS evidencia_nombre VARCHAR(255);
+    `,
+    "historial.columns"
+  );
+
+  await safeQuery(
+    `
+    DO $$
+    DECLARE r RECORD;
+    BEGIN
+      FOR r IN
+        SELECT conname
+        FROM pg_constraint
+        WHERE conrelid = 'public.pedido_estado_historial'::regclass
+          AND contype = 'c'
+          AND (
+            pg_get_constraintdef(oid) ILIKE '%estado_nuevo%'
+            OR pg_get_constraintdef(oid) ILIKE '%estado_anterior%'
+          )
+      LOOP
+        EXECUTE format('ALTER TABLE public.pedido_estado_historial DROP CONSTRAINT IF EXISTS %I', r.conname);
+      END LOOP;
+    END $$;
+    `,
+    "historial.drop_old_checks"
+  );
+
+  await safeQuery(
+    `
+    ALTER TABLE public.pedido_estado_historial ADD CONSTRAINT chk_historial_estado_nuevo
+      CHECK (estado_nuevo IN (
+        'PENDIENTE',
+        'EN_PREPARACION',
+        'LISTO_PARA_ENTREGA',
+        'EN_CAMINO',
+        'ENTREGADO',
+        'NO_ENTREGADO',
+        'CANCELADO'
+      ));
+    `,
+    "historial.chk_nuevo"
+  );
+
+  await safeQuery(
+    `
+    ALTER TABLE public.pedido_estado_historial ADD CONSTRAINT chk_historial_estado_anterior
+      CHECK (
+        estado_anterior IS NULL OR estado_anterior IN (
+          'PENDIENTE',
+          'EN_PREPARACION',
+          'LISTO_PARA_ENTREGA',
+          'EN_CAMINO',
+          'ENTREGADO',
+          'NO_ENTREGADO',
+          'CANCELADO'
+        )
+      );
+    `,
+    "historial.chk_anterior"
+  );
+
+  // 7. Sembrar cuentas iniciales por rol sin depender de ON CONFLICT
+  const defaultHash = await bcrypt.hash("12345678", 10);
+  const seedAccounts = [
+    {
+      nombreUsuario: "admin",
+      nombreCompleto: "Administrador General",
+      email: "admin@fourseas.pe",
+      rol: "ADMINISTRADOR",
+      telefono: "987654321",
+      direccion: "Local Principal Four Seas",
+      distrito: "San Isidro"
+    },
+    {
+      nombreUsuario: "recepcion",
+      nombreCompleto: "Mariana Wong",
+      email: "recepcion@fourseas.pe",
+      rol: "RECEPCION",
+      telefono: "987111222",
+      direccion: "Local Four Seas",
+      distrito: "San Isidro"
+    },
+    {
+      nombreUsuario: "cocina",
+      nombreCompleto: "Chef Kenji Lau",
+      email: "cocina@fourseas.pe",
+      rol: "COCINA",
+      telefono: "987333444",
+      direccion: "Estación Central de Wok",
+      distrito: "San Isidro"
+    },
+    {
+      nombreUsuario: "motorizado",
+      nombreCompleto: "Pedro Quispe",
+      email: "motorizado@fourseas.pe",
+      rol: "MOTORIZADO",
+      telefono: "987555666",
+      direccion: "Flota de Reparto",
+      distrito: "San Isidro"
+    },
+    {
+      nombreUsuario: "cliente_frecuente",
+      nombreCompleto: "Cliente_frecuente",
+      email: "cliente_frecuente@gmail.com",
+      rol: "CLIENTE",
+      telefono: "999888777",
+      direccion: "Av. Conquistadores 450, San Isidro",
+      distrito: "San Isidro"
+    }
+  ];
+
+  for (const acc of seedAccounts) {
+    try {
+      const existing = await pool.query<{ id_usuario: number }>(
+        `
+        SELECT id_usuario
+        FROM public.usuario
+        WHERE LOWER(nombre_usuario) = LOWER($1)
+           OR (email IS NOT NULL AND LOWER(email) = LOWER($2))
+        LIMIT 1;
+        `,
+        [acc.nombreUsuario, acc.email]
+      );
+
+      let userId: number | null = existing.rows[0]?.id_usuario ?? null;
+
+      if (!userId) {
+        const inserted = await pool.query<{ id_usuario: number }>(
+          `
+          INSERT INTO public.usuario (
+            nombre_usuario,
+            nombre_completo,
+            email,
+            auth_provider,
+            rol,
+            password_hash
+          )
+          VALUES ($1, $2, $3, 'LOCAL', $4, $5)
+          RETURNING id_usuario;
+          `,
+          [acc.nombreUsuario, acc.nombreCompleto, acc.email, acc.rol, defaultHash]
+        );
+        userId = inserted.rows[0]?.id_usuario ?? null;
+      }
+
+      if (acc.rol === "CLIENTE" && userId) {
+        const existingCli = await pool.query<{ id_cliente: number }>(
+          `SELECT id_cliente FROM public.cliente WHERE id_usuario = $1 LIMIT 1;`,
+          [userId]
+        );
+        if (existingCli.rows.length === 0) {
+          await pool.query(
+            `
+            INSERT INTO public.cliente (id_usuario, nombre, email, telefono, direccion, distrito)
+            VALUES ($1, $2, $3, $4, $5, $6);
+            `,
+            [userId, acc.nombreCompleto, acc.email, acc.telefono, acc.direccion, acc.distrito]
+          );
+        }
+      }
+    } catch (err) {
+      console.warn(
+        `[ensureSchema] Seed omitido (${acc.nombreUsuario}):`,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+}
+
+export const ensureSchemaReady = async (): Promise<void> => {
+  if (!schemaPromise) {
+    schemaPromise = applySchemaAndSeed().catch((err) => {
+      schemaPromise = null;
+      throw err;
+    });
+  }
+  await schemaPromise;
+};

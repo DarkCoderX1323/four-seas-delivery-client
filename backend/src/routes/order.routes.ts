@@ -6,6 +6,7 @@ import {
   getOrderByIdController,
   listOrdersController,
   reportFailedDeliveryController,
+  sendReceiptEmailController,
   updateOrderStatusController
 } from "../controllers/order.controller";
 
@@ -25,8 +26,14 @@ router.patch(
 router.post(
   "/:id/confirm-payment",
   requireAuth,
-  requireRole("MOTORIZADO", "ADMINISTRADOR"),
+  requireRole("MOTORIZADO", "ADMINISTRADOR", "CLIENTE"),
   confirmOrderPaymentController
+);
+
+router.post(
+  "/:id/send-receipt-email",
+  requireAuth,
+  sendReceiptEmailController
 );
 
 router.post(

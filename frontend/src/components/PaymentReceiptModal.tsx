@@ -1,6 +1,7 @@
-import React from "react";
-import { isOrderPaidAndDelivered } from "../context/OrderContext";
+import React, { useState } from "react";
+import { isOrderPaidAndDelivered, useOrders } from "../context/OrderContext";
 import type { Order } from "../context/OrderContext";
+import { useAuth } from "../context/AuthContext";
 
 interface PaymentReceiptModalProps {
   order: Order;
@@ -55,6 +56,16 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
   isOpen,
   onClose
 }) => {
+  const { confirmClientPaymentAndEmailBoleta } = useOrders();
+  const { user } = useAuth();
+  const [emailInput, setEmailInput] = useState(
+    order.boletaEmailEnvio?.correoDestino || order.cliente.email || user?.email || ""
+  );
+  const [emailResult, setEmailResult] = useState<{
+    success: boolean;
+    message: string;
+  } | null>(null);
+
   if (!isOpen) return null;
 
   if (!isOrderPaidAndDelivered(order)) {
@@ -94,6 +105,13 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
     window.print();
   };
 
+  const handleResendEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const actor = user ? `${user.nombreCompleto} (${user.rol})` : order.cliente.nombre;
+    const res = await confirmClientPaymentAndEmailBoleta(order.idPedido, actor, emailInput);
+    setEmailResult({ success: res.success, message: res.message });
+  };
+
   return (
     <div className="receipt-modal-backdrop" onClick={onClose}>
       <div className="receipt-modal-dialog" onClick={(e) => e.stopPropagation()}>
@@ -110,6 +128,28 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
             </button>
           </div>
         </div>
+
+        <form className="receipt-email-bar no-print" onSubmit={handleResendEmail}>
+          <input
+            type="email"
+            required
+            placeholder="Correo para enviar boleta (ej. tu_nombre@gmail.com)"
+            value={emailInput}
+            onChange={(e) => setEmailInput(e.target.value)}
+          />
+          <button type="submit" className="btn-resend-boleta">
+            📨 Reenviar Boleta al Correo
+          </button>
+        </form>
+
+        {emailResult && (
+          <div
+            className={`alert no-print ${emailResult.success ? "alert-success" : "alert-error"}`}
+            style={{ margin: "0 1.25rem 0.75rem" }}
+          >
+            {emailResult.message}
+          </div>
+        )}
 
         {/* CONTENEDOR OFICIAL DE LA BOLETA ELECTRÓNICA PARA PANTALLA E IMPRESIÓN */}
         <div id="thermal-receipt-print-area" className="thermal-receipt-ticket">
@@ -169,6 +209,14 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
               <span className="meta-lbl">MONEDA:</span>
               <span className="meta-val">SOLES (PEN)</span>
             </div>
+            {(order.boletaEmailEnvio?.correoDestino || order.cliente.email) && (
+              <div className="ticket-meta-row">
+                <span className="meta-lbl">CORREO ENVÍO:</span>
+                <span className="meta-val">
+                  {order.boletaEmailEnvio?.correoDestino || order.cliente.email}
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="ticket-dashed-divider" />

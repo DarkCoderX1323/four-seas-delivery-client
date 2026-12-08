@@ -2,8 +2,20 @@ import React, { useEffect, useState } from "react";
 import { getUsers, registerUser } from "../services/user.service";
 import type { User } from "../services/user.service";
 import { MOCK_USERS } from "../services/mockData";
+import { ClientTraceabilityPanel } from "../components/ClientTraceabilityPanel";
+import { useAuth } from "../context/AuthContext";
 
-export const AdminUsersPage: React.FC = () => {
+interface AdminUsersPageProps {
+  forcedSubTab?: "clientes" | "personal";
+  embeddedInAdminLayout?: boolean;
+}
+
+export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
+  forcedSubTab,
+  embeddedInAdminLayout = false
+}) => {
+  const { registeredClients, activeSessions } = useAuth();
+  const [adminSubTab, setAdminSubTab] = useState<"clientes" | "personal">("clientes");
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [isLiveApi, setIsLiveApi] = useState(false);
@@ -24,7 +36,7 @@ export const AdminUsersPage: React.FC = () => {
     try {
       const data = await getUsers();
       if (Array.isArray(data)) {
-        setUsers(data);
+        setUsers(data.filter((u) => u.rol !== "CLIENTE"));
         setIsLiveApi(true);
       } else {
         throw new Error("Formato inválido");
@@ -127,15 +139,37 @@ export const AdminUsersPage: React.FC = () => {
         )}
       </div>
 
-      <div className="admin-header">
-        <h2>👥 Gestión de Personal y Accesos</h2>
-        <p className="admin-subtitle">
-          Módulo integrado con el backend (Express & PostgreSQL) para la administración de roles:
-          Administrador, Recepción, Cocina y Motorizado.
-        </p>
-      </div>
+      {!embeddedInAdminLayout && (
+        <div className="admin-header">
+          <h2>👥 Gestión de Clientes, Trazabilidad y Personal</h2>
+          <p className="admin-subtitle">
+            Controla quiénes están conectados, clientes registrados, frecuencia de pedidos para ofertas por WhatsApp y accesos del equipo operativo.
+          </p>
 
-      <div className="admin-grid">
+          <div className="admin-subtabs-bar">
+            <button
+              type="button"
+              className={`admin-subtab-btn ${adminSubTab === "clientes" ? "active" : ""}`}
+              onClick={() => setAdminSubTab("clientes")}
+            >
+              📈 Trazabilidad Clientes &amp; WhatsApp ({registeredClients.length} reg. ·{" "}
+              {activeSessions.length} conectados)
+            </button>
+            <button
+              type="button"
+              className={`admin-subtab-btn ${adminSubTab === "personal" ? "active" : ""}`}
+              onClick={() => setAdminSubTab("personal")}
+            >
+              👥 Personal ({users.length})
+            </button>
+          </div>
+        </div>
+      )}
+
+      {(forcedSubTab ?? adminSubTab) === "clientes" ? (
+        <ClientTraceabilityPanel />
+      ) : (
+        <div className="admin-grid">
         {/* Formulario de Registro */}
         <section className="admin-card form-card">
           <h3>➕ Registrar Nuevo Usuario</h3>
@@ -261,6 +295,7 @@ export const AdminUsersPage: React.FC = () => {
           )}
         </section>
       </div>
+      )}
     </div>
   );
 };
