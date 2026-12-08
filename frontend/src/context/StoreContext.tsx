@@ -65,21 +65,7 @@ interface StoreContextType {
 
 const STORE_OPEN_KEY = "four_seas_store_open_status_v1";
 const STORE_REASON_KEY = "four_seas_store_closed_reason_v1";
-const STORE_PRODUCTS_KEY = "four_seas_products_stock_v1";
-const STORE_PRICES_KEY = "four_seas_products_prices_v1";
-const STORE_CUSTOM_PRODUCTS_KEY = "four_seas_custom_products_v1";
-const STORE_CUSTOM_CATEGORIES_KEY = "four_seas_custom_categories_v1";
-const STORE_DELETED_PRODUCTS_KEY = "four_seas_deleted_products_v1";
 const STORE_FREE_DELIVERY_KEY = "four_seas_free_delivery_v1";
-
-function readJsonStorage<T>(key: string, fallback: T): T {
-  try {
-    const saved = localStorage.getItem(key);
-    return saved ? (JSON.parse(saved) as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
 
 const StoreContext = createContext<StoreContextType | undefined>(undefined);
 
@@ -158,30 +144,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     baseCats: Category[],
     baseProds: Product[]
   ) => {
-    const customCats = readJsonStorage<Category[]>(STORE_CUSTOM_CATEGORIES_KEY, []);
-    const mergedCats = [...baseCats];
-    for (const c of customCats) {
-      if (!mergedCats.some((existing) => existing.nombre.toLowerCase() === c.nombre.toLowerCase())) {
-        mergedCats.push(c);
-      }
-    }
-
-    const customProds = readJsonStorage<Product[]>(STORE_CUSTOM_PRODUCTS_KEY, []);
-    const stockMap = readJsonStorage<Record<string, boolean>>(STORE_PRODUCTS_KEY, {});
-    const priceMap = readJsonStorage<Record<string, string>>(STORE_PRICES_KEY, {});
-    const deletedIds = new Set(readJsonStorage<string[]>(STORE_DELETED_PRODUCTS_KEY, []));
-
-    const combined = [...baseProds, ...customProds]
-      .filter((p) => !deletedIds.has(p.idProducto))
-      .map((p) => ({
-        ...p,
-        disponible:
-          stockMap[p.idProducto] !== undefined ? stockMap[p.idProducto] : p.disponible,
-        precio: priceMap[p.idProducto] !== undefined ? priceMap[p.idProducto] : p.precio
-      }));
-
-    setCategories(mergedCats);
-    setProducts(combined);
+    // El catálogo del servidor es la única fuente de verdad.
+    // No aplicar precios, stock ni productos locales obsoletos encima de PostgreSQL.
+    setCategories(baseCats);
+    setProducts(baseProds);
   };
 
   const refreshCatalog = async () => {
