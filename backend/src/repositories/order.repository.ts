@@ -26,6 +26,7 @@ export interface CreateOrderDbInput {
   comentarios?: string;
   codigoPromocion?: string;
   descuento?: number;
+  puntosCanjeados?: number;
 }
 
 export interface OrderRecord {
@@ -49,6 +50,10 @@ export interface OrderRecord {
   }>;
   subtotal: number;
   costoEnvio: number;
+  codigoPromocion?: string;
+  descuento?: number;
+  puntosCanjeados?: number;
+  descuentoPuntos?: number;
   total: number;
   metodoPago: string;
   comentarios?: string;
@@ -104,6 +109,10 @@ const mapOrderRows = async (
       p.distrito_entrega AS "distritoEntrega",
       p.subtotal::float8 AS subtotal,
       p.costo_envio::float8 AS "costoEnvio",
+      p.codigo_promocion AS "codigoPromocion",
+      COALESCE(p.descuento, 0)::float8 AS descuento,
+      COALESCE(p.puntos_canjeados, 0)::int AS "puntosCanjeados",
+      COALESCE(p.descuento_puntos, 0)::float8 AS "descuentoPuntos",
       p.total::float8 AS total,
       p.metodo_pago AS "metodoPago",
       p.comentarios,
@@ -214,6 +223,10 @@ const mapOrderRows = async (
     items: itemsByOrder.get(r.idPedido) || [],
     subtotal: Number(r.subtotal),
     costoEnvio: Number(r.costoEnvio),
+    codigoPromocion: r.codigoPromocion || undefined,
+    descuento: Number(r.descuento || 0),
+    puntosCanjeados: Number(r.puntosCanjeados || 0),
+    descuentoPuntos: Number(r.descuentoPuntos || 0),
     total: Number(r.total),
     metodoPago: r.metodoPago,
     comentarios: r.comentarios || undefined,
@@ -347,6 +360,33 @@ export const createOrderInDb = async (
         ? Math.max(0, Number(Number(data.descuento).toFixed(2)))
         : 0;
 
+    // Canje real de puntos de fidelización (1 punto = S/ 1.00 hasta el subtotal neto)
+    const requestedPts = Math.max(0, Math.floor(Number(data.puntosCanjeados || 0)));
+    let redeemedPts = 0;
+    let pointsDiscount = 0;
+
+    if (requestedPts > 0 && data.idUsuarioCliente) {
+      const userPtsRes = await client.query<{ puntos_acumulados: number }>(
+        `SELECT COALESCE(puntos_acumulados, 0)::int AS puntos_acumulados FROM public.usuario WHERE id_usuario = $1 FOR UPDATE;`,
+        [data.idUsuarioCliente]
+      );
+      const availablePts = userPtsRes.rows[0]?.puntos_acumulados ?? 0;
+      const maxSubtotalRedeemable = Math.max(0, Math.floor(data.subtotal - discountAmount));
+      redeemedPts = Math.min(requestedPts, availablePts, maxSubtotalRedeemable);
+      if (redeemedPts > 0) {
+        pointsDiscount = Number(redeemedPts.toFixed(2));
+        await client.query(
+          `UPDATE public.usuario SET puntos_acumulados = GREATEST(0, COALESCE(puntos_acumulados, 0) - $2) WHERE id_usuario = $1;`,
+          [data.idUsuarioCliente, redeemedPts]
+        );
+      }
+    }
+
+    const finalTotal = Math.max(
+      0,
+      Number((data.subtotal - discountAmount - pointsDiscount + data.costoEnvio).toFixed(2))
+    );
+
     // 3. Crear pedido con pago_confirmado = FALSE y SIN comprobante emitido aún
     const orderInsert = await client.query<{ id_pedido: number }>(
       `
@@ -367,9 +407,11 @@ export const createOrderInDb = async (
         comentarios,
         codigo_promocion,
         descuento,
+        puntos_canjeados,
+        descuento_puntos,
         pago_confirmado
       )
-      VALUES ($1, $2, $2, $3, 'PENDIENTE', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, FALSE)
+      VALUES ($1, $2, $2, $3, 'PENDIENTE', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, FALSE)
       RETURNING id_pedido;
       `,
       [
@@ -382,11 +424,13 @@ export const createOrderInDb = async (
         data.cliente.email || null,
         data.subtotal,
         data.costoEnvio,
-        data.total,
+        finalTotal,
         data.metodoPago,
         data.comentarios || null,
         promoCodeClean,
-        discountAmount
+        discountAmount,
+        redeemedPts,
+        pointsDiscount
       ]
     );
 
@@ -401,7 +445,7 @@ export const createOrderInDb = async (
           ingresos_recuperados = ingresos_recuperados + $2
         WHERE UPPER(codigo) = UPPER($1);
         `,
-        [promoCodeClean, data.total]
+        [promoCodeClean, finalTotal]
       );
     }
 
@@ -508,8 +552,12 @@ export const updateOrderStatusInDb = async (
   try {
     await client.query("BEGIN");
 
-    const currentRes = await client.query<{ estado: string }>(
-      `SELECT estado FROM public.pedido WHERE id_pedido = $1 FOR UPDATE;`,
+    const currentRes = await client.query<{
+      estado: string;
+      id_usuario_cliente: number | null;
+      puntos_canjeados: number;
+    }>(
+      `SELECT estado, id_usuario_cliente, COALESCE(puntos_canjeados, 0)::int AS puntos_canjeados FROM public.pedido WHERE id_pedido = $1 FOR UPDATE;`,
       [idPedido]
     );
 
@@ -529,6 +577,16 @@ export const updateOrderStatusInDb = async (
         `DELETE FROM public.comprobante WHERE id_pedido = $1;`,
         [idPedido]
       );
+      if (
+        estadoAnterior !== "CANCELADO" &&
+        currentRes.rows[0].id_usuario_cliente &&
+        currentRes.rows[0].puntos_canjeados > 0
+      ) {
+        await client.query(
+          `UPDATE public.usuario SET puntos_acumulados = COALESCE(puntos_acumulados, 0) + $2 WHERE id_usuario = $1;`,
+          [currentRes.rows[0].id_usuario_cliente, currentRes.rows[0].puntos_canjeados]
+        );
+      }
     } else {
       await client.query(
         `UPDATE public.pedido SET estado = $2 WHERE id_pedido = $1;`,

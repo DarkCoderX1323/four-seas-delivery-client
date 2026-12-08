@@ -360,7 +360,9 @@ async function applySchemaAndSeed(): Promise<void> {
     `
     ALTER TABLE public.pedido
       ADD COLUMN IF NOT EXISTS codigo_promocion VARCHAR(40),
-      ADD COLUMN IF NOT EXISTS descuento NUMERIC(10,2) NOT NULL DEFAULT 0;
+      ADD COLUMN IF NOT EXISTS descuento NUMERIC(10,2) NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS puntos_canjeados INTEGER NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS descuento_puntos NUMERIC(10,2) NOT NULL DEFAULT 0;
     `,
     "pedido.promo_columns"
   );

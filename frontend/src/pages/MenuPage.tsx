@@ -2,6 +2,7 @@ import React, { useState, useMemo } from "react";
 import { CategoryTabs } from "../components/CategoryTabs";
 import { ProductCard } from "../components/ProductCard";
 import { useStore } from "../context/StoreContext";
+import { useAuth } from "../context/AuthContext";
 
 interface MenuPageProps {
   searchTerm: string;
@@ -20,6 +21,17 @@ export const MenuPage: React.FC<MenuPageProps> = ({ searchTerm }) => {
     outOfStockCount,
     freeDeliveryThreshold
   } = useStore();
+  const { user, isAuthenticated } = useAuth();
+
+  const clientPoints = user?.puntosAcumulados ?? 0;
+  const referralCode =
+    user?.codigoReferido ||
+    (user?.nombreUsuario
+      ? `FS-${user.nombreUsuario.replace(/[^a-z0-9]/gi, "").slice(0, 4).toUpperCase() || "CLI"}`
+      : undefined);
+  const referralShareText = referralCode
+    ? `¡Prueba el mejor Chifa en Four Seas! Regístrate con mi código ${referralCode} y gana 5 puntos de regalo (S/ 5.00): ${typeof window !== "undefined" ? `${window.location.origin}/?ref=${encodeURIComponent(referralCode)}` : "https://four-seas-delivery-client.vercel.app"}`
+    : "";
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
 
@@ -79,6 +91,34 @@ export const MenuPage: React.FC<MenuPageProps> = ({ searchTerm }) => {
         <div className="stock-notice-pill-bar">
           <span>⚠️ <strong>Aviso de cocina:</strong> Hay {outOfStockCount} plato(s) marcado(s) como agotado(s) por hoy debido a la alta demanda.</span>
         </div>
+      )}
+
+      {/* Billetera de Puntos y Referidos del Cliente */}
+      {isAuthenticated && user?.rol === "CLIENTE" && (
+        <section className="client-loyalty-banner" aria-label="Tus puntos y referidos Four Seas">
+          <div className="clb-left">
+            <span className="clb-star-badge">⭐ {clientPoints} pts</span>
+            <div>
+              <strong>
+                Tu Billetera Four Seas: S/ {clientPoints.toFixed(2)} disponibles para canjear
+              </strong>
+              <p>
+                Acumulas puntos en cada entrega confirmada y +10 pts por cada amigo o familiar que pida con tu código{" "}
+                {referralCode ? <code>{referralCode}</code> : null}.
+              </p>
+            </div>
+          </div>
+          {referralCode && (
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(referralShareText)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="clb-share-wa-btn"
+            >
+              🎁 Invitar amigo (+10 pts)
+            </a>
+          )}
+        </section>
       )}
 
       {/* Hero promocional */}

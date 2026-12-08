@@ -9,10 +9,15 @@ import {
   getPromosApi,
   togglePromoApi
 } from "../services/promo.service";
+import {
+  getFunnelAnalyticsApi,
+  type LiveSessionRecord
+} from "../services/analytics.service";
 
 type TraceFilter =
   | "TODOS"
   | "CONECTADOS"
+  | "CARRITO_PENDIENTE"
   | "TOP_PEDIDOS"
   | "SIN_PEDIDOS"
   | "DORMIDOS"
@@ -30,6 +35,8 @@ interface ClientTraceRow {
   createdAt?: string;
   lastLoginAt?: string;
   isOnline: boolean;
+  pendingCartItems: number;
+  pendingCartAmount: number;
   totalOrders: number;
   paidOrders: number;
   failedOrders: number;
@@ -112,6 +119,12 @@ const OFFER_PRESETS = [
     promoCode: "VUELVE5",
     label: "🏆 Clientes Frecuentes (VIP)",
     text: "¡Hola {nombre}! 🥢 Gracias por pedir siempre en Four Seas (sabemos que te encanta {plato}). Tienes S/ 5 de regalo con el código {cupon} para tu próximo pedido a {distrito}: {link}"
+  },
+  {
+    id: "cart",
+    promoCode: "VUELVE5",
+    label: "🛒 Carrito Abandonado",
+    text: "¡Hola {nombre}! 🛒 Vimos que dejaste platos deliciosos listos en tu carrito de Four Seas. Complétalo ahora hacia {distrito} con S/ 5 de regalo usando el cupón {cupon}: {link}"
   }
 ];
 
@@ -137,6 +150,7 @@ export const ClientTraceabilityPanel: React.FC = () => {
 
   // Gestión de campañas promocionales
   const [promos, setPromos] = useState<PromoCampaign[]>(() => loadLocalPromos());
+  const [liveFunnelSessions, setLiveFunnelSessions] = useState<LiveSessionRecord[]>([]);
   const [promoFeedback, setPromoFeedback] = useState<string | null>(null);
   const [showPromoForm, setShowPromoForm] = useState(false);
   const [promoCodeInput, setPromoCodeInput] = useState("");
@@ -162,6 +176,14 @@ export const ClientTraceabilityPanel: React.FC = () => {
         }
       } catch {
         // Mantiene campañas locales si el backend está apagado
+      }
+      try {
+        const funnel = await getFunnelAnalyticsApi();
+        if (active && Array.isArray(funnel.liveNow?.sessions)) {
+          setLiveFunnelSessions(funnel.liveNow.sessions);
+        }
+      } catch {
+        // Sin telemetría en vivo local
       }
     };
     void syncPromos();
@@ -196,6 +218,12 @@ export const ClientTraceabilityPanel: React.FC = () => {
           (s.userId === c.id || s.nombreUsuario.toLowerCase() === key)
       );
 
+      const matchingLive = liveFunnelSessions.find(
+        (ls) =>
+          (ls.idUsuario && ls.idUsuario === c.id) ||
+          ls.nombreVisitante.toLowerCase() === c.nombreCompleto.toLowerCase()
+      );
+
       map.set(key, {
         key,
         id: c.id,
@@ -207,7 +235,9 @@ export const ClientTraceabilityPanel: React.FC = () => {
         registeredAccount: true,
         createdAt: c.createdAt,
         lastLoginAt: c.lastLoginAt,
-        isOnline,
+        isOnline: isOnline || Boolean(matchingLive),
+        pendingCartItems: matchingLive && matchingLive.etapaActual !== "COMPRADO" ? matchingLive.itemsCarrito : 0,
+        pendingCartAmount: matchingLive && matchingLive.etapaActual !== "COMPRADO" ? matchingLive.montoCarrito : 0,
         totalOrders: 0,
         paidOrders: 0,
         failedOrders: 0,
@@ -246,6 +276,8 @@ export const ClientTraceabilityPanel: React.FC = () => {
           distrito: o.cliente.distrito,
           registeredAccount: false,
           isOnline,
+          pendingCartItems: 0,
+          pendingCartAmount: 0,
           totalOrders: 0,
           paidOrders: 0,
           failedOrders: 0,
@@ -312,7 +344,7 @@ export const ClientTraceabilityPanel: React.FC = () => {
       if (b.totalSpent !== a.totalSpent) return b.totalSpent - a.totalSpent;
       return Number(b.isOnline) - Number(a.isOnline);
     });
-  }, [registeredClients, orders, activeSessions, referenceNowMs]);
+  }, [registeredClients, orders, activeSessions, liveFunnelSessions, referenceNowMs]);
 
   const topBuyer = useMemo(
     () => clientRows.find((r) => r.totalOrders > 0),
@@ -329,6 +361,11 @@ export const ClientTraceabilityPanel: React.FC = () => {
     [clientRows]
   );
 
+  const pendingCartCount = useMemo(
+    () => clientRows.filter((r) => r.pendingCartItems > 0).length,
+    [clientRows]
+  );
+
   const orderedCount = useMemo(
     () => clientRows.filter((r) => r.totalOrders > 0).length,
     [clientRows]
@@ -338,6 +375,7 @@ export const ClientTraceabilityPanel: React.FC = () => {
     const q = search.trim().toLowerCase();
     const base = clientRows.filter((r) => {
       if (filter === "CONECTADOS" && !r.isOnline) return false;
+      if (filter === "CARRITO_PENDIENTE" && r.pendingCartItems === 0) return false;
       if (filter === "SIN_PEDIDOS" && r.totalOrders > 0) return false;
       if (filter === "DORMIDOS" && !r.isDormant14d) return false;
       if ((filter === "CON_PEDIDOS" || filter === "TOP_PEDIDOS") && r.totalOrders === 0) {
@@ -779,6 +817,13 @@ export const ClientTraceabilityPanel: React.FC = () => {
           </button>
           <button
             type="button"
+            className={`audit-chip-btn ${filter === "CARRITO_PENDIENTE" ? "active" : ""}`}
+            onClick={() => setFilter("CARRITO_PENDIENTE")}
+          >
+            🛒 Con carrito ({pendingCartCount})
+          </button>
+          <button
+            type="button"
             className={`audit-chip-btn ${filter === "TOP_PEDIDOS" ? "active" : ""}`}
             onClick={() => setFilter("TOP_PEDIDOS")}
           >
@@ -848,6 +893,11 @@ export const ClientTraceabilityPanel: React.FC = () => {
                       <span className={`presence-pill ${row.isOnline ? "is-online" : "is-offline"}`}>
                         {row.isOnline ? "🟢 Conectado" : "⚪ Desconectado"}
                       </span>
+                      {row.pendingCartItems > 0 && (
+                        <small className="trace-pending-cart-tag">
+                          🛒 {row.pendingCartItems} u. · S/ {row.pendingCartAmount.toFixed(2)} sin pagar
+                        </small>
+                      )}
                       <small className="trace-subtime">
                         {row.lastLoginAt ? `Últ. ingreso: ${formatShortDate(row.lastLoginAt)}` : ""}
                       </small>

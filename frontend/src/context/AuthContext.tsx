@@ -77,6 +77,7 @@ export interface AuthContextType {
     direccion?: string;
     distrito?: string;
   }) => Promise<{ success: boolean; message?: string }>;
+  adjustUserPointsLocal: (deltaPoints: number) => void;
   logout: () => void;
   isAuthModalOpen: boolean;
   setIsAuthModalOpen: (open: boolean) => void;
@@ -540,8 +541,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         const nowIso = new Date().toISOString();
         const { password: _pwd, ...safeProfile } = existingClient;
+        const fallbackRefCode = `FS-${safeProfile.nombreUsuario.replace(/[^a-z0-9]/gi, "").slice(0, 4).toUpperCase() || "CLI"}`;
         authenticatedUser = {
           ...safeProfile,
+          puntosAcumulados:
+            safeProfile.puntosAcumulados ?? (cleanId === "cliente_frecuente" ? 5 : 0),
+          codigoReferido: safeProfile.codigoReferido || fallbackRefCode,
           lastLoginAt: nowIso,
           lastSeenAt: nowIso
         };
@@ -558,6 +563,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           telefono: "999888777",
           direccion: currentAddress,
           distrito: "San Isidro",
+          puntosAcumulados: 5,
+          codigoReferido: "FS-CLI-FRE",
           createdAt: nowIso,
           lastLoginAt: nowIso,
           lastSeenAt: nowIso
@@ -687,6 +694,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       telefono: data.telefono?.trim() || "987654321",
       direccion: data.direccion?.trim() || currentAddress,
       distrito: data.distrito || "San Isidro",
+      puntosAcumulados: data.codigoReferido?.trim() ? 5 : 0,
+      codigoReferido: `FS-${cleanUsername.replace(/[^a-z0-9]/gi, "").slice(0, 4).toUpperCase() || "USR"}`,
       rol: "CLIENTE",
       createdAt: nowIso,
       lastLoginAt: nowIso,
@@ -778,6 +787,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { success: true };
   };
 
+  const adjustUserPointsLocal = useCallback((deltaPoints: number) => {
+    setUser((prev) => {
+      if (!prev) return prev;
+      const nextPts = Math.max(0, (prev.puntosAcumulados ?? 0) + Math.trunc(deltaPoints));
+      const updated = { ...prev, puntosAcumulados: nextPts };
+      saveClientAccount(updated);
+      setRegisteredClients(readRegisteredClientsList());
+      return updated;
+    });
+  }, []);
+
   const logout = () => {
     setStoredAuthToken(null);
     setIsLiveAuthApi(false);
@@ -800,6 +820,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         login,
         register,
         updateProfile,
+        adjustUserPointsLocal,
         logout,
         isAuthModalOpen,
         setIsAuthModalOpen,

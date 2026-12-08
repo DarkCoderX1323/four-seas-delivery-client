@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
+import { useStore } from "../context/StoreContext";
 import { trackFunnelEventApi } from "../services/analytics.service";
 
 interface CartDrawerProps {
@@ -12,6 +13,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ onOpenCheckout }) => {
     cart,
     isCartOpen,
     setIsCartOpen,
+    addToCart,
     updateQuantity,
     updateNotes,
     removeFromCart,
@@ -25,14 +27,35 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ onOpenCheckout }) => {
     removePromo
   } = useCart();
 
-  const { requireAuth, isAuthenticated } = useAuth();
+  const { requireAuth, isAuthenticated, user, currentAddress } = useAuth();
+  const { products, deliveryZones } = useStore();
   const [promoInput, setPromoInput] = useState("");
   const [promoFeedback, setPromoFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [applyingPromo, setApplyingPromo] = useState(false);
 
+  const estimatedZone = useMemo(() => {
+    const active = deliveryZones.filter((z) => z.activa);
+    const hint = (user?.distrito || currentAddress || "").toLowerCase();
+    const matched = hint
+      ? active.find((z) => hint.includes(z.nombre.toLowerCase().replace(/\s*\(.*?\)/g, "").trim()))
+      : undefined;
+    return matched || active[0] || { nombre: "San Borja", tarifa: 5.0, pedidoMinimo: 20.0 };
+  }, [deliveryZones, user?.distrito, currentAddress]);
+
+  const missingForMin = Math.max(0, Number((estimatedZone.pedidoMinimo - subtotal).toFixed(2)));
+
+  const quickUpsellDishes = useMemo(() => {
+    if (missingForMin <= 0) return [];
+    const inCartIds = new Set(cart.map((c) => c.product.idProducto));
+    return [...products]
+      .filter((p) => p.disponible && !inCartIds.has(p.idProducto))
+      .sort((a, b) => (parseFloat(a.precio) || 0) - (parseFloat(b.precio) || 0))
+      .slice(0, 3);
+  }, [products, cart, missingForMin]);
+
   if (!isCartOpen) return null;
 
-  const deliveryCost = subtotal > 0 ? 5.0 : 0;
+  const deliveryCost = subtotal > 0 ? estimatedZone.tarifa : 0;
   const grandTotal = Math.max(0, subtotal - promoDiscount + deliveryCost);
 
   const handleApplyPromo = async (e: React.FormEvent) => {
@@ -171,6 +194,26 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ onOpenCheckout }) => {
             </div>
 
             <div className="cart-summary">
+              {missingForMin > 0 && quickUpsellDishes.length > 0 && (
+                <div className="cart-upsell-card">
+                  <div className="cart-upsell-title">
+                    🥢 Te faltan <strong>S/ {missingForMin.toFixed(2)}</strong> para el pedido mínimo de {estimatedZone.nombre} (S/ {estimatedZone.pedidoMinimo.toFixed(2)})
+                  </div>
+                  <div className="cart-upsell-chips">
+                    {quickUpsellDishes.map((dish) => (
+                      <button
+                        key={dish.idProducto}
+                        type="button"
+                        className="cart-upsell-chip"
+                        onClick={() => addToCart(dish, 1)}
+                      >
+                        + {dish.nombre} (S/ {parseFloat(dish.precio).toFixed(2)})
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="cart-promo-box">
                 {appliedPromo ? (
                   <div className="cart-promo-applied">

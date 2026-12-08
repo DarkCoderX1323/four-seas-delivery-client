@@ -30,6 +30,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const {
     cart,
     subtotal,
+    addToCart,
     clearCart,
     appliedPromo,
     promoDiscount,
@@ -37,11 +38,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     applyPromoCode,
     removePromo
   } = useCart();
-  const { user, isAuthenticated, setIsAuthModalOpen, currentAddress } = useAuth();
+  const { user, isAuthenticated, setIsAuthModalOpen, currentAddress, adjustUserPointsLocal } = useAuth();
   const { createOrder } = useOrders();
-  const { isStoreOpen, closedReason, deliveryZones, freeDeliveryThreshold } = useStore();
+  const { isStoreOpen, closedReason, deliveryZones, freeDeliveryThreshold, products } = useStore();
   const [promoCodeInput, setPromoCodeInput] = useState("");
   const [promoStatusMsg, setPromoStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [redeemPoints, setRedeemPoints] = useState(false);
   const trackedCheckoutOpenRef = useRef(false);
 
   const [nombre, setNombre] = useState("");
@@ -117,10 +119,30 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       activa: true
     };
 
+  const availablePoints = user?.puntosAcumulados ?? 0;
+  const maxRedeemablePoints = Math.min(
+    availablePoints,
+    Math.max(0, Math.floor(subtotal - promoDiscount))
+  );
+  const appliedPoints = redeemPoints ? maxRedeemablePoints : 0;
+  const pointsDiscount = Number(appliedPoints.toFixed(2));
+
   const isFreeDelivery = freeDeliveryThreshold > 0 && subtotal >= freeDeliveryThreshold;
   const costoEnvio = isFreeDelivery ? 0 : currentZone.tarifa;
-  const grandTotal = Math.max(0, Number((subtotal - promoDiscount + costoEnvio).toFixed(2)));
+  const grandTotal = Math.max(
+    0,
+    Number((subtotal - promoDiscount - pointsDiscount + costoEnvio).toFixed(2))
+  );
   const isMinOrderMet = subtotal >= currentZone.pedidoMinimo;
+
+  const quickUpsellDishes = useMemo(() => {
+    if (isMinOrderMet) return [];
+    const inCartIds = new Set(cart.map((c) => c.product.idProducto));
+    return [...products]
+      .filter((p) => p.disponible && !inCartIds.has(p.idProducto))
+      .sort((a, b) => (parseFloat(a.precio) || 0) - (parseFloat(b.precio) || 0))
+      .slice(0, 3);
+  }, [isMinOrderMet, products, cart]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -206,11 +228,18 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           costoEnvio,
           descuento: promoDiscount > 0 ? promoDiscount : undefined,
           codigoPromocion: appliedPromo?.codigo,
+          puntosCanjeados: appliedPoints > 0 ? appliedPoints : undefined,
+          descuentoPuntos: pointsDiscount > 0 ? pointsDiscount : undefined,
           total: grandTotal,
           metodoPago,
           montoEfectivo: metodoPago === "EFECTIVO" ? montoEfectivo : undefined,
           comentarios: comentarios.trim() || undefined
         });
+
+        if (appliedPoints > 0) {
+          adjustUserPointsLocal(-appliedPoints);
+          setRedeemPoints(false);
+        }
 
         void trackFunnelEventApi({
           tipoEvento: "COMPRA_EXITOSA",
@@ -520,6 +549,28 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   )}
                 </div>
 
+                {/* Billetera de Puntos de Fidelidad */}
+                {availablePoints > 0 && (
+                  <label className={`checkout-points-card ${redeemPoints ? "is-checked" : ""}`}>
+                    <input
+                      type="checkbox"
+                      checked={redeemPoints}
+                      onChange={(e) => setRedeemPoints(e.target.checked)}
+                      disabled={maxRedeemablePoints <= 0}
+                    />
+                    <div className="checkout-points-info">
+                      <strong>
+                        ⭐ Billetera Four Seas: {availablePoints} puntos (= S/ {availablePoints.toFixed(2)})
+                      </strong>
+                      <small>
+                        {maxRedeemablePoints > 0
+                          ? `Canjear ${maxRedeemablePoints} punto(s) para descontar S/ ${maxRedeemablePoints.toFixed(2)} ahora`
+                          : "El subtotal ya está cubierto por otra promoción"}
+                      </small>
+                    </div>
+                  </label>
+                )}
+
                 {/* Resumen del Pedido */}
                 <div className="checkout-summary-box">
                   <div className="summary-title">Resumen del Pedido</div>
@@ -541,6 +592,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     <div className="checkout-calc-row" style={{ color: "#15803d", fontWeight: 700 }}>
                       <span>Descuento ({appliedPromo?.codigo}):</span>
                       <span>-S/ {promoDiscount.toFixed(2)}</span>
+                    </div>
+                  )}
+                  {pointsDiscount > 0 && (
+                    <div className="checkout-calc-row" style={{ color: "#b45309", fontWeight: 700 }}>
+                      <span>Canje de puntos ({appliedPoints} pts):</span>
+                      <span>-S/ {pointsDiscount.toFixed(2)}</span>
                     </div>
                   )}
                   <div className="checkout-calc-row">
@@ -569,8 +626,27 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 )}
 
                 {!isMinOrderMet && (
-                  <div className="alert alert-warning" style={{ marginBottom: "1rem" }}>
-                    ⚠️ <strong>Pedido mínimo:</strong> El monto mínimo para envíos a {currentZone.nombre} es de <strong>S/ {currentZone.pedidoMinimo.toFixed(2)}</strong>. Agrega <strong>S/ {(currentZone.pedidoMinimo - subtotal).toFixed(2)}</strong> más para continuar.
+                  <div className="alert alert-warning checkout-upsell-alert" style={{ marginBottom: "1rem" }}>
+                    <div>
+                      ⚠️ <strong>Pedido mínimo:</strong> El monto mínimo para envíos a {currentZone.nombre} es de <strong>S/ {currentZone.pedidoMinimo.toFixed(2)}</strong>. Te faltan <strong>S/ {(currentZone.pedidoMinimo - subtotal).toFixed(2)}</strong>.
+                    </div>
+                    {quickUpsellDishes.length > 0 && (
+                      <div className="checkout-upsell-actions">
+                        <small>Complétalo en 1 clic:</small>
+                        <div className="cart-upsell-chips">
+                          {quickUpsellDishes.map((dish) => (
+                            <button
+                              key={dish.idProducto}
+                              type="button"
+                              className="cart-upsell-chip"
+                              onClick={() => addToCart(dish, 1)}
+                            >
+                              + {dish.nombre} (S/ {parseFloat(dish.precio).toFixed(2)})
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 

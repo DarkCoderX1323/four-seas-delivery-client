@@ -9740,4 +9740,173 @@ body,
   .retention-summary-strip {
     grid-template-columns: 1fr;
   }
+
+  .api-status-banner,
+  .api-status-banner span {
+    max-width: 100%;
+    white-space: normal;
+    word-break: break-word;
+    flex-wrap: wrap;
+  }
+}
+
+/* =========================================================================
+   FASE 3 COMPLETA: CANJE DE PUNTOS, UPSELL MÍNIMO Y BILLETERA CLIENTE
+   ========================================================================= */
+.cart-upsell-card {
+  margin-bottom: 0.7rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+}
+
+.cart-upsell-title {
+  font-size: 0.79rem;
+  color: #78350f;
+  margin-bottom: 0.45rem;
+}
+
+.cart-upsell-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.cart-upsell-chip {
+  border: 1px solid #f59e0b;
+  background: #ffffff;
+  color: #92400e;
+  border-radius: 999px;
+  padding: 0.28rem 0.65rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cart-upsell-chip:hover {
+  background: #fef3c7;
+}
+
+.checkout-points-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 11px;
+  border: 1px solid #fde68a;
+  background: #fffbeb;
+  margin-bottom: 0.9rem;
+  cursor: pointer;
+}
+
+.checkout-points-card.is-checked {
+  border-color: #d97706;
+  background: #fef3c7;
+}
+
+.checkout-points-card input {
+  margin-top: 0.18rem;
+  width: 16px;
+  height: 16px;
+  accent-color: #b45309;
+}
+
+.checkout-points-info strong {
+  display: block;
+  font-size: 0.83rem;
+  color: #78350f;
+}
+
+.checkout-points-info small {
+  display: block;
+  font-size: 0.75rem;
+  color: #92400e;
+  margin-top: 0.15rem;
+}
+
+.checkout-upsell-alert {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.checkout-upsell-actions small {
+  display: block;
+  font-weight: 700;
+  margin-bottom: 0.3rem;
+}
+
+.client-loyalty-banner {
+  margin: 0.75rem 0 1rem;
+  padding: 0.85rem 1.1rem;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border: 1px solid #fde68a;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+}
+
+.clb-left {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.clb-star-badge {
+  background: #111827;
+  color: #fbbf24;
+  font-weight: 800;
+  font-size: 0.84rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.clb-left strong {
+  display: block;
+  font-size: 0.9rem;
+  color: #78350f;
+}
+
+.clb-left p {
+  margin: 0.15rem 0 0;
+  font-size: 0.78rem;
+  color: #92400e;
+}
+
+.clb-left code {
+  background: rgba(255, 255, 255, 0.85);
+  padding: 0.1rem 0.38rem;
+  border-radius: 5px;
+  font-weight: 800;
+}
+
+.clb-share-wa-btn {
+  background: #16a34a;
+  color: #ffffff !important;
+  padding: 0.48rem 0.9rem;
+  border-radius: 10px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.clb-share-wa-btn:hover {
+  background: #15803d;
+}
+
+.trace-pending-cart-tag {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #b45309;
+  background: #fef3c7;
+  padding: 0.14rem 0.42rem;
+  border-radius: 6px;
 }
