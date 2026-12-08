@@ -4,6 +4,8 @@ import type { Order, OrderStatus } from "../context/OrderContext";
 interface BackendOrderRecord {
   idPedido: number;
   idUsuarioCliente: string | null;
+  idMotorizado?: string | null;
+  motorizadoAsignado?: string;
   clienteUsuario: string | null;
   cliente: {
     nombre: string;
@@ -69,6 +71,7 @@ export function mapBackendOrderToFrontend(record: BackendOrderRecord): Order {
   return {
     idPedido: Number(record.idPedido),
     clienteId: record.idUsuarioCliente ? String(record.idUsuarioCliente) : undefined,
+    motorizadoAsignado: record.motorizadoAsignado,
     clienteUsuario: record.clienteUsuario || undefined,
     cliente: {
       nombre: record.cliente.nombre,
@@ -207,6 +210,27 @@ export const reportFailedDeliveryApi = async (
   const response = await api.post<{ data: BackendOrderRecord }>(
     `/api/orders/${idPedido}/report-failed`,
     payload
+  );
+  return mapBackendOrderToFrontend(response.data.data);
+};
+
+export interface MotorizadoOption {
+  idUsuario: string;
+  nombreCompleto: string;
+}
+
+export const getMotorizadosApi = async (): Promise<MotorizadoOption[]> => {
+  const response = await api.get<{ data: MotorizadoOption[] }>("/api/orders/motorizados");
+  return response.data.data || [];
+};
+
+export const assignMotorizadoApi = async (
+  idPedido: number,
+  idMotorizado: string
+): Promise<Order> => {
+  const response = await api.patch<{ data: BackendOrderRecord }>(
+    `/api/orders/${idPedido}/motorizado`,
+    { idMotorizado }
   );
   return mapBackendOrderToFrontend(response.data.data);
 };
