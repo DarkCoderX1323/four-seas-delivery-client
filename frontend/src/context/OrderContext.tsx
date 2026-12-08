@@ -162,67 +162,16 @@ interface OrderContextType {
   setActiveOrderId: (id: number | null) => void;
 }
 
-const ORDERS_KEY = "four_seas_complete_orders_v3";
-
-const INITIAL_ORDERS: Order[] = [
-  {
-    idPedido: 502814,
-    clienteId: "cli_carlos_chang_demo",
-    clienteUsuario: "carlos_chang",
-    cliente: {
-      nombre: "Carlos Chang",
-      telefono: "987654321",
-      direccion: "Av. Conquistadores 450",
-      referencia: "Dpto 302, timbre blanco",
-      distrito: "San Isidro"
-    },
-    items: [
-      { idProducto: "1", nombre: "Chaufa de Pollo", precio: 15.0, cantidad: 2, observaciones: "Sin cebollita china" },
-      { idProducto: "8", nombre: "Pollo Chijaukay", precio: 19.0, cantidad: 1, observaciones: "Salsa aparte" }
-    ],
-    subtotal: 49.0,
-    costoEnvio: 5.0,
-    total: 54.0,
-    metodoPago: "YAPE",
-    estado: "PENDIENTE",
-    pagoConfirmado: false,
-    fechaHora: new Date(Date.now() - 5 * 60000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-    motorizadoAsignado: "Pedro Quispe (Moto 02)",
-    historialEstados: [
-      {
-        estado: "PENDIENTE",
-        fechaHora: new Date(Date.now() - 5 * 60000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-        usuario: "Cliente (Web)",
-        nota: "Pedido recibido en Four Seas International House. En espera de confirmación por Recepción."
-      }
-    ]
-  }
-];
+const INITIAL_ORDERS: Order[] = [];
 
 const OrderContext = createContext<OrderContextType | undefined>(undefined);
 
 export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, isAuthenticated } = useAuth();
 
-  const [orders, setOrders] = useState<Order[]>(() => {
-    try {
-      const saved = localStorage.getItem(ORDERS_KEY);
-      return saved ? JSON.parse(saved) : INITIAL_ORDERS;
-    } catch {
-      return INITIAL_ORDERS;
-    }
-  });
+  const [orders, setOrders] = useState<Order[]>(INITIAL_ORDERS);
 
   const [activeOrderId, setActiveOrderId] = useState<number | null>(null);
-
-  // Guardar en localStorage como caché/respaldo
-  useEffect(() => {
-    try {
-      localStorage.setItem(ORDERS_KEY, JSON.stringify(orders));
-    } catch {
-      // Ignore storage errors
-    }
-  }, [orders]);
 
   // Sincronizar con PostgreSQL cuando haya sesión con token JWT
   const syncOrdersFromApi = useCallback(async () => {
@@ -263,24 +212,6 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [isAuthenticated, user, syncOrdersFromApi]);
 
-  // Sincronizar avances entre pestañas del navegador
-  useEffect(() => {
-    const handleStorageChange = (event: StorageEvent) => {
-      if (event.key === ORDERS_KEY && event.newValue) {
-        try {
-          const parsed = JSON.parse(event.newValue);
-          if (Array.isArray(parsed)) {
-            setOrders(parsed);
-          }
-        } catch {
-          // Ignore malformed storage payload
-        }
-      }
-    };
-    window.addEventListener("storage", handleStorageChange);
-    return () => window.removeEventListener("storage", handleStorageChange);
-  }, []);
-
   const buildOfficialReceipt = (order: Order) =>
     order.comprobante || {
       idComprobante: `B001-${String(Math.floor(1000 + Math.random() * 9000))}`,
@@ -298,49 +229,25 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const createOrder = async (orderData: NewOrderInput): Promise<Order> => {
     const token = getStoredAuthToken();
-    if (token) {
-      try {
-        const created = await createOrderApi({
-          cliente: orderData.cliente,
-          items: orderData.items,
-          subtotal: orderData.subtotal,
-          costoEnvio: orderData.costoEnvio,
-          total: orderData.total,
-          metodoPago: orderData.metodoPago,
-          comentarios: orderData.comentarios
-        });
-        setOrders((prev) => [created, ...prev.filter((o) => o.idPedido !== created.idPedido)]);
-        setActiveOrderId(created.idPedido);
-        return created;
-      } catch (error) {
-        if (!isBackendUnavailableError(error)) {
-          throw error;
-        }
-      }
+    if (!isAuthenticated || !user || !token) {
+      throw new Error("Debes iniciar sesión con una cuenta de cliente para realizar un pedido.");
     }
 
-    const idPedido = Math.floor(100000 + Math.random() * 899999);
-    const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    // El pedido solo se considera creado cuando el backend confirma su
+    // persistencia en PostgreSQL. Nunca generar IDs ni pedidos ficticios localmente.
+    const created = await createOrderApi({
+      cliente: orderData.cliente,
+      items: orderData.items,
+      subtotal: orderData.subtotal,
+      costoEnvio: orderData.costoEnvio,
+      total: orderData.total,
+      metodoPago: orderData.metodoPago,
+      comentarios: orderData.comentarios
+    });
 
-    const newOrder: Order = {
-      ...orderData,
-      idPedido,
-      estado: "PENDIENTE",
-      pagoConfirmado: false,
-      fechaHora: nowStr,
-      historialEstados: [
-        {
-          estado: "PENDIENTE",
-          fechaHora: nowStr,
-          usuario: `${orderData.cliente.nombre} (Cliente)`,
-          nota: "Pedido ingresado manualmente por el cliente. En espera de aprobación por Recepción."
-        }
-      ]
-    };
-
-    setOrders((prev) => [newOrder, ...prev]);
-    setActiveOrderId(idPedido);
-    return newOrder;
+    setOrders((prev) => [created, ...prev.filter((o) => o.idPedido !== created.idPedido)]);
+    setActiveOrderId(created.idPedido);
+    return created;
   };
 
   const updateOrderStatus = (
