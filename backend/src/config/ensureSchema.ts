@@ -316,7 +316,7 @@ async function applySchema(): Promise<void> {
           REFERENCES public.usuario(id_usuario)
           ON DELETE SET NULL;
       END IF;
-    END $;
+    END $$;
     `,
     "pedido.fk_motorizado"
   );
