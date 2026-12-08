@@ -317,27 +317,65 @@ export const createOrderInDb = async (
       idCliente = insertedClient.rows[0].id_cliente;
     }
 
-    // 2. Resolver zona de delivery
-    let idZona: number;
-    const zoneMatch = await client.query<{ id_zona: number }>(
-      `SELECT id_zona FROM public.zona_delivery WHERE LOWER(nombre) = LOWER($1) LIMIT 1;`,
+    // 2. Resolver una zona existente y activa. Nunca crear tarifas desde datos del navegador.
+    const zoneMatch = await client.query<{ id_zona: number; tarifa: string }>(
+      `SELECT id_zona, tarifa FROM public.zona_delivery
+       WHERE LOWER(nombre) = LOWER($1) AND activa = TRUE
+       LIMIT 1;`,
       [data.cliente.distrito]
     );
 
-    if (zoneMatch.rows[0]) {
-      idZona = zoneMatch.rows[0].id_zona;
-    } else {
-      const zoneInsert = await client.query<{ id_zona: number }>(
-        `
-        INSERT INTO public.zona_delivery (nombre, tarifa, activa)
-        VALUES ($1, $2, TRUE)
-        ON CONFLICT (nombre) DO UPDATE SET nombre = EXCLUDED.nombre
-        RETURNING id_zona;
-        `,
-        [data.cliente.distrito, data.costoEnvio]
-      );
-      idZona = zoneInsert.rows[0].id_zona;
+    if (!zoneMatch.rows[0]) {
+      throw new Error("La zona de delivery no está registrada o se encuentra inactiva");
     }
+
+    const idZona = zoneMatch.rows[0].id_zona;
+    const costoEnvio = Number(zoneMatch.rows[0].tarifa);
+
+    // 3. Validar productos y calcular importes usando precios oficiales de PostgreSQL.
+    let subtotal = 0;
+    const validatedItems: Array<{
+      idProducto: number;
+      precio: number;
+      cantidad: number;
+      observaciones?: string;
+    }> = [];
+
+    for (const item of data.items) {
+      const idProducto = Number(item.idProducto);
+      const cantidad = Number(item.cantidad);
+
+      if (!Number.isInteger(idProducto) || idProducto <= 0) {
+        throw new Error("Cada artículo debe incluir un producto válido del catálogo");
+      }
+      if (!Number.isInteger(cantidad) || cantidad <= 0) {
+        throw new Error("La cantidad de cada producto debe ser un entero positivo");
+      }
+
+      const productRes = await client.query<{ id_producto: number; precio: string }>(
+        `SELECT id_producto, precio
+         FROM public.producto
+         WHERE id_producto = $1 AND disponible = TRUE
+         LIMIT 1;`,
+        [idProducto]
+      );
+
+      if (!productRes.rows[0]) {
+        throw new Error("Producto no encontrado o no disponible");
+      }
+
+      const precio = Number(productRes.rows[0].precio);
+      subtotal += precio * cantidad;
+      validatedItems.push({
+        idProducto: productRes.rows[0].id_producto,
+        precio,
+        cantidad,
+        observaciones: item.observaciones
+      });
+    }
+
+    subtotal = Number(subtotal.toFixed(2));
+    const total = Number((subtotal + costoEnvio).toFixed(2));
 
     // 3. Crear pedido con pago_confirmado = FALSE y SIN comprobante emitido aún
     const orderInsert = await client.query<{ id_pedido: number }>(
@@ -370,9 +408,9 @@ export const createOrderInDb = async (
         data.cliente.referencia || null,
         data.cliente.distrito,
         data.cliente.email || null,
-        data.subtotal,
-        data.costoEnvio,
-        data.total,
+        subtotal,
+        costoEnvio,
+        total,
         data.metodoPago,
         data.comentarios || null
       ]
@@ -380,45 +418,8 @@ export const createOrderInDb = async (
 
     const idPedido = orderInsert.rows[0].id_pedido;
 
-    // 4. Insertar detalles
-    for (const item of data.items) {
-      let idProducto: number | null = null;
-      if (item.idProducto && /^\d+$/.test(String(item.idProducto))) {
-        const prodCheck = await client.query<{ id_producto: number }>(
-          `SELECT id_producto FROM public.producto WHERE id_producto = $1 LIMIT 1;`,
-          [Number(item.idProducto)]
-        );
-        if (prodCheck.rows[0]) idProducto = prodCheck.rows[0].id_producto;
-      }
-      if (!idProducto) {
-        const prodByName = await client.query<{ id_producto: number }>(
-          `SELECT id_producto FROM public.producto WHERE LOWER(nombre) = LOWER($1) LIMIT 1;`,
-          [item.nombre]
-        );
-        if (prodByName.rows[0]) idProducto = prodByName.rows[0].id_producto;
-      }
-
-      if (!idProducto) {
-        // Si el plato proviene del catálogo local/demo, registrarlo automáticamente en catálogo DB
-        const catRes = await client.query<{ id_categoria: number }>(
-          `
-          INSERT INTO public.categoria (nombre)
-          VALUES ('Platos a la Carta')
-          ON CONFLICT (nombre) DO UPDATE SET nombre = EXCLUDED.nombre
-          RETURNING id_categoria;
-          `
-        );
-        const prodInsert = await client.query<{ id_producto: number }>(
-          `
-          INSERT INTO public.producto (id_categoria, nombre, precio, disponible)
-          VALUES ($1, $2, $3, TRUE)
-          RETURNING id_producto;
-          `,
-          [catRes.rows[0].id_categoria, item.nombre, item.precio]
-        );
-        idProducto = prodInsert.rows[0].id_producto;
-      }
-
+    // 4. Insertar únicamente los productos validados desde el catálogo.
+    for (const item of validatedItems) {
       const itemSubtotal = Number((item.cantidad * item.precio).toFixed(2));
       await client.query(
         `
@@ -434,7 +435,7 @@ export const createOrderInDb = async (
         `,
         [
           idPedido,
-          idProducto,
+          item.idProducto,
           item.cantidad,
           item.precio,
           itemSubtotal,
