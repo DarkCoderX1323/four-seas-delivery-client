@@ -572,7 +572,7 @@ export const confirmOrderPaymentInDb = async (
       total: string;
       id_motorizado: number | null;
     }>(
-      `SELECT estado, total, id_motorizado FROM public.pedido WHERE id_pedido = $1 FOR UPDATE;`
+      `SELECT estado, total, id_motorizado FROM public.pedido WHERE id_pedido = $1 FOR UPDATE;`,
       [idPedido]
     );
 
