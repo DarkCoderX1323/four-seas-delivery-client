@@ -8,7 +8,6 @@ import {
 } from "../services/product.service";
 import { getCategories } from "../services/category.service";
 import { useAuth } from "./AuthContext";
-import { MOCK_PRODUCTS, MOCK_CATEGORIES } from "../services/mockData";
 import {
   getDeliveryZonesApi,
   createDeliveryZoneApi,
@@ -190,7 +189,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       const [catsData, prodsData] = await Promise.all([
         getCategories(),
-        getProducts(undefined, true)
+        getProducts(undefined, Boolean(user && ["ADMINISTRADOR", "RECEPCION", "COCINA"].includes(user.rol)))
       ]);
 
       if (Array.isArray(catsData) && Array.isArray(prodsData)) {
