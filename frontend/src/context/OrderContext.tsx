@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { getStoredAuthToken } from "../services/api";
 import {
   assignMotorizadoApi,
+  dispatchOrderApi,
   confirmOrderPaymentApi,
   createOrderApi,
   getOrdersApi,
@@ -158,6 +159,7 @@ interface OrderContextType {
     data: { motivo: string; detalle: string; evidenciaFoto?: string; evidenciaNombre?: string }
   ) => Promise<void>;
   assignMotorizado: (idPedido: number, idMotorizado: string) => Promise<void>;
+  dispatchOrder: (idPedido: number, idMotorizado: string, nota?: string) => Promise<void>;
   getOrderById: (idPedido: number) => Order | undefined;
   activeOrderId: number | null;
   setActiveOrderId: (id: number | null) => void;
@@ -362,6 +364,16 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     replaceOrderInState(updated);
   };
 
+  const dispatchOrder = async (
+    idPedido: number,
+    idMotorizado: string,
+    nota?: string
+  ): Promise<void> => {
+    if (!getStoredAuthToken()) throw new Error("Debes iniciar sesión para despachar un pedido.");
+    const updated = await dispatchOrderApi(idPedido, idMotorizado, nota);
+    replaceOrderInState(updated);
+  };
+
   const getOrderById = (idPedido: number): Order | undefined => {
     return orders.find((o) => o.idPedido === idPedido);
   };
@@ -376,6 +388,7 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         confirmClientPaymentAndEmailBoleta,
         reportFailedDelivery,
         assignMotorizado,
+        dispatchOrder,
         getOrderById,
         activeOrderId,
         setActiveOrderId
