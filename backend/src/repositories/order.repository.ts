@@ -583,9 +583,6 @@ export const confirmOrderPaymentInDb = async (
 
     const estadoAnterior = currentRes.rows[0].estado;
     const total = Number(currentRes.rows[0].total);
-    const targetEmail = options?.emailDestino?.trim() || currentRes.rows[0].email_cliente || null;
-
-
 
     await client.query(
       `
