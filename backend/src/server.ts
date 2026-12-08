@@ -50,13 +50,17 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: "5mb" }));
 
 // Garantizar migraciones de esquema en la base de datos conectada
-app.use(async (_req, _res, next) => {
+app.use(async (_req, res, next) => {
   try {
     await ensureSchemaReady();
+    next();
   } catch (err) {
-    console.error("Schema sync warning:", err);
+    console.error("Schema initialization failed:", err);
+    res.status(503).json({
+      status: "unavailable",
+      message: "La base de datos no está preparada para atender solicitudes. Intenta nuevamente más tarde."
+    });
   }
-  next();
 });
 
 // ======================================================
