@@ -14,7 +14,9 @@ const router = Router();
 
 router.get("/", requireAuth, listOrdersController);
 router.get("/:id", requireAuth, getOrderByIdController);
-router.post("/", requireAuth, createOrderController);
+
+// El checkout web solo admite cuentas de cliente autenticadas.
+router.post("/", requireAuth, requireRole("CLIENTE"), createOrderController);
 
 router.patch(
   "/:id/status",
@@ -26,13 +28,14 @@ router.patch(
 router.post(
   "/:id/confirm-payment",
   requireAuth,
-  requireRole("MOTORIZADO", "ADMINISTRADOR", "CLIENTE"),
+  requireRole("MOTORIZADO", "ADMINISTRADOR"),
   confirmOrderPaymentController
 );
 
 router.post(
   "/:id/send-receipt-email",
   requireAuth,
+  requireRole("CLIENTE", "RECEPCION", "ADMINISTRADOR"),
   sendReceiptEmailController
 );
 
