@@ -12,14 +12,20 @@ import {
 
 const router = Router();
 
-const authRateLimiter = createRateLimiter({
-  windowMs: 5 * 60 * 1000,
-  max: 60,
-  message: "Demasiados intentos en poco tiempo. Espera unos minutos antes de reintentar."
+const registrationRateLimiter = createRateLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  message: "Demasiados registros desde esta conexión. Intenta nuevamente dentro de una hora."
 });
 
-router.post("/register", authRateLimiter, registerController);
-router.post("/login", authRateLimiter, loginController);
+const loginRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: "Demasiados intentos de inicio de sesión. Espera 15 minutos antes de reintentar."
+});
+
+router.post("/register", registrationRateLimiter, registerController);
+router.post("/login", loginRateLimiter, loginController);
 router.get("/me", requireAuth, getProfileController);
 router.patch("/profile", requireAuth, updateProfileController);
 router.post("/ping", requireAuth, pingSessionController);
