@@ -56,16 +56,32 @@ export const registerClientAccount = async (input: {
   }
 
   const passwordHash = await bcrypt.hash(password, 10);
-  const profile = await createClientAccount({
-    nombreUsuario,
-    nombreCompleto,
-    email,
-    authProvider,
-    passwordHash,
-    telefono,
-    direccion,
-    distrito
-  });
+  let profile;
+  try {
+    profile = await createClientAccount({
+      nombreUsuario,
+      nombreCompleto,
+      email,
+      authProvider,
+      passwordHash,
+      telefono,
+      direccion,
+      distrito
+    });
+  } catch (error) {
+    // Evita que dos registros simultáneos creen cuentas con el mismo
+    // usuario/correo; los índices únicos de PostgreSQL son la autoridad final.
+    const databaseError = error as { code?: string; constraint?: string };
+    if (
+      databaseError.code === "23505" &&
+      ["idx_usuario_nombre_usuario_unique", "idx_usuario_email_unique"].includes(
+        databaseError.constraint || ""
+      )
+    ) {
+      throw new Error("El nombre de usuario o correo ya está registrado");
+    }
+    throw error;
+  }
 
   const token = signAuthToken({
     idUsuario: profile.idUsuario,
