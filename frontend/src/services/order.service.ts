@@ -224,6 +224,18 @@ export const getMotorizadosApi = async (): Promise<MotorizadoOption[]> => {
   return response.data.data || [];
 };
 
+export const dispatchOrderApi = async (
+  idPedido: number,
+  idMotorizado: string,
+  nota?: string
+): Promise<Order> => {
+  const response = await api.patch<{ data: BackendOrderRecord }>(
+    `/api/orders/${idPedido}/dispatch`,
+    { idMotorizado, nota }
+  );
+  return mapBackendOrderToFrontend(response.data.data);
+};
+
 export const assignMotorizadoApi = async (
   idPedido: number,
   idMotorizado: string
