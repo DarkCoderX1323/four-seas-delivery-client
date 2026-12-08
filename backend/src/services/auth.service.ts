@@ -56,7 +56,7 @@ export const registerClientAccount = async (input: {
   }
 
   const passwordHash = await bcrypt.hash(password, 10);
-  let profile;
+  let profile: Awaited<ReturnType<typeof createClientAccount>>;
   try {
     profile = await createClientAccount({
       nombreUsuario,
@@ -165,13 +165,25 @@ export const editAccountProfile = async (
     throw new Error("Usuario no encontrado");
   }
 
-  const updated = await updateUserProfile(idUsuario, {
-    nombreCompleto,
-    email: cleanEmail ?? current.email,
-    telefono: (input.telefono ?? current.telefono ?? "").trim() || "999888777",
-    direccion: (input.direccion ?? current.direccion ?? "").trim() || "Lima",
-    distrito: (input.distrito ?? current.distrito ?? "").trim() || "San Isidro"
-  });
+  let updated;
+  try {
+    updated = await updateUserProfile(idUsuario, {
+      nombreCompleto,
+      email: cleanEmail ?? current.email,
+      telefono: (input.telefono ?? current.telefono ?? "").trim() || "999888777",
+      direccion: (input.direccion ?? current.direccion ?? "").trim() || "Lima",
+      distrito: (input.distrito ?? current.distrito ?? "").trim() || "San Isidro"
+    });
+  } catch (error) {
+    const databaseError = error as { code?: string; constraint?: string };
+    if (
+      databaseError.code === "23505" &&
+      databaseError.constraint === "idx_usuario_email_unique"
+    ) {
+      throw new Error("El correo electrónico ya está registrado");
+    }
+    throw error;
+  }
 
   if (!updated) {
     throw new Error("No se pudo actualizar el perfil");
