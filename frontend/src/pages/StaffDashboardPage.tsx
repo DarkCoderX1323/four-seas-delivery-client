@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { useOrders, isOrderPaidAndDelivered } from "../context/OrderContext";
 import type { Order, OrderStatus } from "../context/OrderContext";
 import { useAuth } from "../context/AuthContext";
@@ -8,6 +8,8 @@ import { DeliveryZonesModal } from "../components/DeliveryZonesModal";
 import { PaymentReceiptModal } from "../components/PaymentReceiptModal";
 import { RiderDeliveryCard } from "../components/RiderDeliveryCard";
 import { useStore } from "../context/StoreContext";
+import { getMotorizadosApi } from "../services/order.service";
+import type { MotorizadoOption } from "../services/order.service";
 
 interface StaffDashboardPageProps {
   forcedArea?: "ADMINISTRADOR" | "RECEPCION" | "COCINA" | "MOTORIZADO";
@@ -49,7 +51,9 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
   const [auditStatusFilter, setAuditStatusFilter] = useState<"TODOS" | OrderStatus>("TODOS");
   const [auditPaymentFilter, setAuditPaymentFilter] = useState<"TODOS" | "EFECTIVO" | "DIGITAL" | "TARJETA">("TODOS");
 
-  const [selectedMotorizado, setSelectedMotorizado] = useState("Pedro Quispe (Moto 02)");
+  const [motorizados, setMotorizados] = useState<MotorizadoOption[]>([]);
+  const [selectedMotorizado, setSelectedMotorizado] = useState("");
+  const [isAssigningOrder, setIsAssigningOrder] = useState<number | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
   // Filtrado reactivo de pedidos para la tabla de auditoría del Administrador
@@ -82,11 +86,16 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
     setTimeout(() => setActionFeedback(null), 3000);
   };
 
-  const MOTORIZADOS_FLOTA = [
-    "Pedro Quispe (Moto 02)",
-    "Juan Carlos Rojas (Moto 05)",
-    "Luis Mendoza (Moto 07)"
-  ];
+  useEffect(() => {
+    if (!isAuthenticated || !user || !["ADMINISTRADOR", "RECEPCION"].includes(user.rol)) return;
+    void getMotorizadosApi().then((items) => {
+      setMotorizados(items);
+      setSelectedMotorizado((current) => current || items[0]?.idUsuario || "");
+    }).catch((error) => {
+      console.error("No se pudo cargar la flota de motorizados:", error);
+      setMotorizados([]);
+    });
+  }, [isAuthenticated, user?.id, user?.rol]);
 
   // 1. Verificación: Si no ha iniciado sesión, bloquear acceso
   if (!isAuthenticated || !user) {
@@ -917,25 +926,43 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
                       <label>🥡 ¡Cocina ya preparó este pedido! Asigna el motorizado para salida:</label>
                       <div className="assign-row">
                         <select
-                          value={order.motorizadoAsignado || selectedMotorizado}
+                          value={selectedMotorizado}
                           onChange={(e) => setSelectedMotorizado(e.target.value)}
+                          disabled={motorizados.length === 0 || isAssigningOrder === order.idPedido}
                         >
-                          {MOTORIZADOS_FLOTA.map((m) => (
-                            <option key={m} value={m}>{m}</option>
+                          {motorizados.length === 0 ? (
+                            <option value="">No hay motorizados activos registrados</option>
+                          ) : motorizados.map((m) => (
+                            <option key={m.idUsuario} value={m.idUsuario}>{m.nombreCompleto}</option>
                           ))}
                         </select>
                         <button
                           className="btn-action-primary"
+                          disabled={!selectedMotorizado || isAssigningOrder === order.idPedido}
                           onClick={() => {
                             const agentName = `${user.nombreCompleto} (Recepción)`;
-                            assignMotorizado(order.idPedido, selectedMotorizado, agentName);
-                            updateOrderStatus(
-                              order.idPedido,
-                              "EN_CAMINO",
-                              agentName,
-                              `Despachado manualmente con ${selectedMotorizado}`
-                            );
-                            triggerFeedback(`🛵 Pedido #${order.idPedido} despachado en ruta con ${selectedMotorizado}`);
+                            const rider = motorizados.find((item) => item.idUsuario === selectedMotorizado);
+                            if (!rider) {
+                              triggerFeedback("❌ Selecciona un motorizado activo.");
+                              return;
+                            }
+                            setIsAssigningOrder(order.idPedido);
+                            void (async () => {
+                              try {
+                                await assignMotorizado(order.idPedido, selectedMotorizado);
+                                await updateOrderStatus(
+                                  order.idPedido,
+                                  "EN_CAMINO",
+                                  agentName,
+                                  `Despachado con ${rider.nombreCompleto}`
+                                );
+                                triggerFeedback(`🛵 Pedido #${order.idPedido} despachado con ${rider.nombreCompleto}`);
+                              } catch (error) {
+                                triggerFeedback(error instanceof Error ? `❌ ${error.message}` : "❌ No se pudo despachar el pedido.");
+                              } finally {
+                                setIsAssigningOrder(null);
+                              }
+                            })();
                           }}
                         >
                           🛵 Despachar
