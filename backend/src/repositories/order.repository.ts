@@ -29,6 +29,8 @@ export interface CreateOrderDbInput {
 export interface OrderRecord {
   idPedido: number;
   idUsuarioCliente: string | null;
+  idMotorizado?: string | null;
+  motorizadoAsignado?: string;
   clienteUsuario: string | null;
   cliente: {
     nombre: string;
@@ -93,6 +95,8 @@ const mapOrderRows = async (
     SELECT
       p.id_pedido AS "idPedido",
       p.id_usuario_cliente AS "idUsuarioCliente",
+      p.id_motorizado AS "idMotorizado",
+      u_moto.nombre_completo AS "motorizadoAsignado",
       u_cli.nombre_usuario AS "clienteUsuario",
       c.nombre AS "clienteNombre",
       c.telefono AS "clienteTelefono",
@@ -124,6 +128,7 @@ const mapOrderRows = async (
     FROM public.pedido p
     JOIN public.cliente c ON c.id_cliente = p.id_cliente
     LEFT JOIN public.usuario u_cli ON u_cli.id_usuario = p.id_usuario_cliente
+    LEFT JOIN public.usuario u_moto ON u_moto.id_usuario = p.id_motorizado
     LEFT JOIN public.comprobante comp ON comp.id_pedido = p.id_pedido
     ${whereClause}
     ORDER BY p.fecha_hora DESC, p.id_pedido DESC
@@ -200,6 +205,8 @@ const mapOrderRows = async (
   return ordersRes.rows.map((r) => ({
     idPedido: Number(r.idPedido),
     idUsuarioCliente: r.idUsuarioCliente ? String(r.idUsuarioCliente) : null,
+    idMotorizado: r.idMotorizado ? String(r.idMotorizado) : null,
+    motorizadoAsignado: r.motorizadoAsignado || undefined,
     clienteUsuario: r.clienteUsuario || null,
     cliente: {
       nombre: r.clienteNombre,
@@ -766,6 +773,70 @@ export const reportFailedDeliveryInDb = async (
       );
     }
 
+    await client.query("COMMIT");
+    return await findOrderById(idPedido);
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
+export interface MotorizadoRecord {
+  idUsuario: string;
+  nombreCompleto: string;
+}
+
+export const findActiveMotorizados = async (): Promise<MotorizadoRecord[]> => {
+  const result = await pool.query(
+    `SELECT id_usuario AS "idUsuario", nombre_completo AS "nombreCompleto"
+     FROM public.usuario
+     WHERE UPPER(rol) = 'MOTORIZADO' AND activo = TRUE
+     ORDER BY nombre_completo ASC;`
+  );
+  return result.rows.map((row) => ({
+    idUsuario: String(row.idUsuario),
+    nombreCompleto: row.nombreCompleto
+  }));
+};
+
+export const assignMotorizadoInDb = async (
+  idPedido: number,
+  idMotorizado: number,
+  idUsuarioActor: number
+): Promise<OrderRecord | null> => {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const order = await client.query<{ estado: string }>(
+      `SELECT estado FROM public.pedido WHERE id_pedido = $1 FOR UPDATE;`,
+      [idPedido]
+    );
+    if (!order.rows[0]) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+    if (order.rows[0].estado !== "LISTO_PARA_ENTREGA") {
+      throw new Error("Solo se puede asignar un motorizado a un pedido listo para entrega");
+    }
+    const rider = await client.query(
+      `SELECT id_usuario FROM public.usuario
+       WHERE id_usuario = $1 AND UPPER(rol) = 'MOTORIZADO' AND activo = TRUE;`,
+      [idMotorizado]
+    );
+    if (!rider.rows[0]) throw new Error("El motorizado no existe, está inactivo o no tiene el rol requerido");
+
+    await client.query(
+      `UPDATE public.pedido SET id_motorizado = $2 WHERE id_pedido = $1;`,
+      [idPedido, idMotorizado]
+    );
+    await client.query(
+      `INSERT INTO public.pedido_estado_historial
+       (id_pedido, id_usuario, estado_anterior, estado_nuevo, nota)
+       VALUES ($1, $2, $3, $3, $4);`,
+      [idPedido, idUsuarioActor, order.rows[0].estado, `Motorizado asignado: usuario #${idMotorizado}`]
+    );
     await client.query("COMMIT");
     return await findOrderById(idPedido);
   } catch (error) {
