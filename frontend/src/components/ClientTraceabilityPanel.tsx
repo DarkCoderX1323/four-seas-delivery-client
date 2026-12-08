@@ -18,6 +18,7 @@ type TraceFilter =
   | "TODOS"
   | "CONECTADOS"
   | "CARRITO_PENDIENTE"
+  | "MAYOR_CONSUMO"
   | "TOP_PEDIDOS"
   | "SIN_PEDIDOS"
   | "DORMIDOS"
@@ -133,8 +134,7 @@ export const ClientTraceabilityPanel: React.FC = () => {
     registeredClients,
     activeSessions,
     refreshTraceability,
-    isLiveAuthApi,
-    authApiNotice
+    isLiveAuthApi
   } = useAuth();
   const { orders } = useOrders();
 
@@ -346,8 +346,22 @@ export const ClientTraceabilityPanel: React.FC = () => {
     });
   }, [registeredClients, orders, activeSessions, liveFunnelSessions, referenceNowMs]);
 
+  const topConsumers = useMemo(
+    () =>
+      [...clientRows]
+        .filter((r) => r.totalSpent > 0)
+        .sort((a, b) => b.totalSpent - a.totalSpent || b.totalOrders - a.totalOrders)
+        .slice(0, 5),
+    [clientRows]
+  );
+
   const topBuyer = useMemo(
-    () => clientRows.find((r) => r.totalOrders > 0),
+    () => topConsumers[0] || clientRows.find((r) => r.totalOrders > 0),
+    [topConsumers, clientRows]
+  );
+
+  const paidBuyersCount = useMemo(
+    () => clientRows.filter((r) => r.totalSpent > 0).length,
     [clientRows]
   );
 
@@ -376,6 +390,7 @@ export const ClientTraceabilityPanel: React.FC = () => {
     const base = clientRows.filter((r) => {
       if (filter === "CONECTADOS" && !r.isOnline) return false;
       if (filter === "CARRITO_PENDIENTE" && r.pendingCartItems === 0) return false;
+      if (filter === "MAYOR_CONSUMO" && r.totalSpent <= 0) return false;
       if (filter === "SIN_PEDIDOS" && r.totalOrders > 0) return false;
       if (filter === "DORMIDOS" && !r.isDormant14d) return false;
       if ((filter === "CON_PEDIDOS" || filter === "TOP_PEDIDOS") && r.totalOrders === 0) {
@@ -392,6 +407,9 @@ export const ClientTraceabilityPanel: React.FC = () => {
       );
     });
 
+    if (filter === "MAYOR_CONSUMO") {
+      return [...base].sort((a, b) => b.totalSpent - a.totalSpent || b.totalOrders - a.totalOrders);
+    }
     if (filter === "TOP_PEDIDOS") {
       return [...base].sort((a, b) => b.totalOrders - a.totalOrders || b.totalSpent - a.totalSpent);
     }
@@ -456,7 +474,7 @@ export const ClientTraceabilityPanel: React.FC = () => {
       } catch {
         // Ignore
       }
-      setPromoFeedback(`🎉 Promoción ${created.codigo} guardada en PostgreSQL.`);
+      setPromoFeedback(`🎉 Promoción ${created.codigo} guardada correctamente.`);
     } catch {
       const localPromo: PromoCampaign = {
         idPromocion: `LOCAL-${Date.now()}`,
@@ -538,20 +556,17 @@ export const ClientTraceabilityPanel: React.FC = () => {
 
   return (
     <div className="traceability-workspace">
-      <div className="api-status-banner">
-        {isLiveAuthApi ? (
-          <span className="status-live">
-            🟢 Trazabilidad conectada en vivo con PostgreSQL (clientes sincronizados entre dispositivos)
-          </span>
-        ) : (
+      {/* Aviso solo si no hay sincronización en vivo */}
+      {!isLiveAuthApi && (
+        <div className="api-status-banner">
           <span className="status-mock">
-            ⚠️ {authApiNotice || "Mostrando datos locales del navegador (sin conexión activa a PostgreSQL)"}
+            ⚠️ Mostrando datos guardados en este dispositivo (sin sincronización con el servidor)
             <button type="button" className="retry-btn" onClick={refreshTraceability}>
               🔄 Reintentar
             </button>
           </span>
-        )}
-      </div>
+        </div>
+      )}
 
       <div className="trace-header-row">
         <div>
@@ -600,6 +615,62 @@ export const ClientTraceabilityPanel: React.FC = () => {
           <small>Ideales para enviar oferta de bienvenida por WhatsApp</small>
         </div>
       </div>
+
+      {/* Podio Top 5 Clientes que Más Consumen (S/) */}
+      <section className="top-consumers-card" aria-label="Ranking Top 5 de mayor consumo">
+        <div className="top-consumers-head">
+          <div>
+            <h4>🏆 Top Clientes que Más Consumen (S/)</h4>
+            <p>Ranking ordenado por consumo real pagado (entregas confirmadas) para premiar con cupones VIP.</p>
+          </div>
+          {paidBuyersCount > 0 && (
+            <button
+              type="button"
+              className="btn-view-top-table"
+              onClick={() => setFilter("MAYOR_CONSUMO")}
+            >
+              💎 Ver ranking completo ({paidBuyersCount})
+            </button>
+          )}
+        </div>
+
+        {topConsumers.length === 0 ? (
+          <div className="top-consumers-empty">
+            Aún no hay pedidos pagados y entregados para generar el ranking de consumo.
+          </div>
+        ) : (
+          <div className="top-consumers-grid">
+            {topConsumers.map((consumer, idx) => {
+              const medal = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`;
+              const waDigits = formatWhatsAppPhone(consumer.telefono);
+              const vipMsg = `¡Hola ${consumer.nombreCompleto.split(" ")[0] || consumer.nombreCompleto}! 🏆 Gracias por ser parte de nuestro Top de clientes en Four Seas (${consumer.favoriteDish}). Te regalamos un cupón VIP para tu próximo pedido: ${buildPromoLink("VUELVE5")}`;
+              return (
+                <div key={consumer.key} className={`top-consumer-item rank-${idx + 1}`}>
+                  <div className="tc-top-row">
+                    <span className="tc-rank-badge">{medal} Puesto {idx + 1}</span>
+                    <strong className="tc-amount">S/ {consumer.totalSpent.toFixed(2)}</strong>
+                  </div>
+                  <strong className="tc-name">{consumer.nombreCompleto}</strong>
+                  <small className="tc-meta">
+                    {consumer.paidOrders} pedido(s) pagado(s) · Fav: {consumer.favoriteDish} · ⭐ {consumer.puntosAcumulados} pts
+                  </small>
+                  {waDigits && (
+                    <a
+                      href={`https://wa.me/${waDigits}?text=${encodeURIComponent(vipMsg)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="tc-wa-btn"
+                      onClick={() => handleMarkOfferSent(consumer)}
+                    >
+                      💬 Premiar por WhatsApp
+                    </a>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {/* Gestor de Campañas y Cupones de Recuperación */}
       <div className="promo-campaigns-section">
@@ -824,6 +895,13 @@ export const ClientTraceabilityPanel: React.FC = () => {
           </button>
           <button
             type="button"
+            className={`audit-chip-btn ${filter === "MAYOR_CONSUMO" ? "active" : ""}`}
+            onClick={() => setFilter("MAYOR_CONSUMO")}
+          >
+            💎 Mayor consumo ({paidBuyersCount})
+          </button>
+          <button
+            type="button"
             className={`audit-chip-btn ${filter === "TOP_PEDIDOS" ? "active" : ""}`}
             onClick={() => setFilter("TOP_PEDIDOS")}
           >
@@ -879,13 +957,14 @@ export const ClientTraceabilityPanel: React.FC = () => {
                 </td>
               </tr>
             ) : (
-              filteredRows.map((row) => {
+              filteredRows.map((row, rowIndex) => {
                 const waDigits = formatWhatsAppPhone(row.telefono);
                 const personalized = buildPersonalizedMessage(row);
                 const waUrl = waDigits
                   ? `https://wa.me/${waDigits}?text=${encodeURIComponent(personalized)}`
                   : null;
                 const lastSent = sentOfferLogs[row.key];
+                const showRank = filter === "MAYOR_CONSUMO" || filter === "TOP_PEDIDOS";
 
                 return (
                   <tr key={row.key}>
@@ -905,7 +984,14 @@ export const ClientTraceabilityPanel: React.FC = () => {
 
                     <td>
                       <div className="client-data-cell">
-                        <strong className="client-name">{row.nombreCompleto}</strong>
+                        <strong className="client-name">
+                          {showRank && (
+                            <span className="trace-rank-tag">
+                              {rowIndex === 0 ? "🥇 #1" : rowIndex === 1 ? "🥈 #2" : rowIndex === 2 ? "🥉 #3" : `#${rowIndex + 1}`}
+                            </span>
+                          )}
+                          {row.nombreCompleto}
+                        </strong>
                         <small className="trace-meta-line">
                           @{row.nombreUsuario} · {row.distrito}
                         </small>

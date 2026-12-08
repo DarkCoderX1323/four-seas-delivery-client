@@ -560,7 +560,7 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
           <div className="audit-orders-section-card">
             <div className="audit-card-top">
               <div>
-                <h4>📋 Auditoría de Pedidos (Esquema PostgreSQL)</h4>
+                <h4>📋 Auditoría y Registro de Pedidos</h4>
                 <p className="audit-desc">
                   Monitoreo de órdenes en tiempo real, trazabilidad de responsables y emisión de comprobantes de pago.
                 </p>

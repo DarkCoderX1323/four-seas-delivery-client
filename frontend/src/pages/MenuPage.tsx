@@ -56,21 +56,17 @@ export const MenuPage: React.FC<MenuPageProps> = ({ searchTerm }) => {
 
   return (
     <main className="menu-page">
-      {/* Banner de estado de conexión */}
-      <div className="api-status-banner">
-        {isLiveApi ? (
-          <span className="status-live">
-            🟢 Conectado con la API en vivo (Node.js & PostgreSQL)
-          </span>
-        ) : (
+      {/* Aviso únicamente cuando no hay conexión en tiempo real */}
+      {!isLiveApi && (
+        <div className="api-status-banner">
           <span className="status-mock">
-            ℹ️ Catálogo activo en modo local / demo (Inicia el backend en puerto 3000 para sincronización en tiempo real)
+            ℹ️ Carta en modo sin conexión en vivo.
             <button className="retry-btn" onClick={refreshCatalog}>
-              🔄 Reintentar conexión
+              🔄 Reintentar
             </button>
           </span>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Banner de Tienda Cerrada / Pausa Operativa */}
       {!isStoreOpen && (

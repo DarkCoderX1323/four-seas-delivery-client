@@ -42,11 +42,10 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
         throw new Error("Formato inválido");
       }
     } catch {
-      // Si el backend no tiene conexión a PostgreSQL, usamos usuarios demo
       setUsers(MOCK_USERS);
       setIsLiveApi(false);
       setDbNotice(
-        "El backend en Node.js está activo pero no puede comunicarse con PostgreSQL (revisa tu archivo backend/.env o el servicio de base de datos). Mostrando personal en modo demostración local."
+        "Sin conexión con el servidor de usuarios. Mostrando personal en modo local."
       );
     } finally {
       setLoading(false);
@@ -77,7 +76,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
           rol,
           password
         });
-        setFormSuccess(`Usuario "${nombreUsuario}" registrado en PostgreSQL con rol ${rol}.`);
+        setFormSuccess(`Usuario "${nombreUsuario}" registrado con rol ${rol}.`);
         fetchUsers();
       } else {
         // Modo local simulado
@@ -123,21 +122,17 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
 
   return (
     <div className="admin-page">
-      {/* Banner de estado */}
-      <div className="api-status-banner">
-        {isLiveApi ? (
-          <span className="status-live">
-            🟢 Conectado con PostgreSQL (API de usuarios en vivo)
-          </span>
-        ) : (
+      {/* Aviso solo si no hay conexión en vivo */}
+      {!isLiveApi && (
+        <div className="api-status-banner">
           <span className="status-mock">
             ℹ️ {dbNotice || "Modo demostración local"}
             <button className="retry-btn" onClick={fetchUsers}>
-              🔄 Reintentar conexión con PostgreSQL
+              🔄 Reintentar conexión
             </button>
           </span>
-        )}
-      </div>
+        </div>
+      )}
 
       {!embeddedInAdminLayout && (
         <div className="admin-header">
