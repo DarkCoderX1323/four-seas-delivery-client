@@ -363,6 +363,20 @@ async function applySchemaAndSeed(): Promise<void> {
           [acc.nombreUsuario, acc.nombreCompleto, acc.email, acc.rol, defaultHash]
         );
         userId = inserted.rows[0]?.id_usuario ?? null;
+      } else if (acc.nombreUsuario === "admin") {
+        // Garantizar que el acceso rápido de Administrador ('admin') funcione con 12345678
+        await pool.query(
+          `
+          UPDATE public.usuario
+          SET
+            password_hash = $2,
+            rol = 'ADMINISTRADOR',
+            activo = TRUE,
+            email = COALESCE(email, $3)
+          WHERE id_usuario = $1;
+          `,
+          [userId, defaultHash, acc.email]
+        );
       }
 
       if (acc.rol === "CLIENTE" && userId) {
