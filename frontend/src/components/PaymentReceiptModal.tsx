@@ -1,7 +1,6 @@
-import React, { useState } from "react";
-import { isOrderPaidAndDelivered, useOrders } from "../context/OrderContext";
+import React from "react";
+import { isOrderPaidAndDelivered } from "../context/OrderContext";
 import type { Order } from "../context/OrderContext";
-import { useAuth } from "../context/AuthContext";
 
 interface PaymentReceiptModalProps {
   order: Order;
@@ -56,16 +55,6 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
   isOpen,
   onClose
 }) => {
-  const { confirmClientPaymentAndEmailBoleta } = useOrders();
-  const { user } = useAuth();
-  const [emailInput, setEmailInput] = useState(
-    order.boletaEmailEnvio?.correoDestino || order.cliente.email || user?.email || ""
-  );
-  const [emailResult, setEmailResult] = useState<{
-    success: boolean;
-    message: string;
-  } | null>(null);
-
   if (!isOpen) return null;
 
   if (!isOrderPaidAndDelivered(order)) {
@@ -74,7 +63,7 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
         <div className="receipt-modal-dialog" onClick={(e) => e.stopPropagation()}>
           <div className="receipt-modal-actions-bar no-print">
             <div className="actions-left">
-              <span className="receipt-badge-status">🚫 Comprobante No Emitido</span>
+              <span className="receipt-badge-status">🚫 Comprobante interno no disponible</span>
             </div>
             <div className="actions-right">
               <button className="btn-close-receipt" onClick={onClose}>
@@ -83,11 +72,11 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
             </div>
           </div>
           <div style={{ padding: "1.5rem", textAlign: "center" }}>
-            <h3 style={{ marginBottom: "0.5rem" }}>Boleta de Venta no disponible</h3>
+            <h3 style={{ marginBottom: "0.5rem" }}>Comprobante interno no disponible</h3>
             <p style={{ color: "var(--gray-600)", margin: 0 }}>
               {order.estado === "NO_ENTREGADO" || order.estado === "CANCELADO"
-                ? `El pedido #${order.idPedido} figura como ${order.estado.replace(/_/g, " ")} y no tuvo cobro confirmado. No corresponde emitir Boleta de Venta Electrónica.`
-                : `El pedido #${order.idPedido} aún no tiene entrega ni pago confirmado. La Boleta Electrónica se emitirá al confirmar el cobro.`}
+                ? `El pedido #${order.idPedido} figura como ${order.estado.replace(/_/g, " ")} y no tiene un cobro confirmado.`
+                : `El pedido #${order.idPedido} aún no tiene entrega ni pago confirmado.`}
             </p>
           </div>
         </div>
@@ -95,8 +84,6 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
     );
   }
 
-  const subtotalGravado = Number((order.total / 1.18).toFixed(2));
-  const igv = Number((order.total - subtotalGravado).toFixed(2));
   const comprobanteId = order.comprobante?.idComprobante || `B001-${String(order.idPedido).padStart(6, "0")}`;
   const fechaEmision = order.comprobante?.fecha || new Date().toLocaleDateString("es-PE");
   const totalEnLetras = numberToSpanishWords(order.total);
@@ -105,23 +92,16 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
     window.print();
   };
 
-  const handleResendEmail = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const actor = user ? `${user.nombreCompleto} (${user.rol})` : order.cliente.nombre;
-    const res = await confirmClientPaymentAndEmailBoleta(order.idPedido, actor, emailInput);
-    setEmailResult({ success: res.success, message: res.message });
-  };
-
   return (
     <div className="receipt-modal-backdrop" onClick={onClose}>
       <div className="receipt-modal-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="receipt-modal-actions-bar no-print">
           <div className="actions-left">
-            <span className="receipt-badge-status">✅ Comprobante Oficial Electrónico</span>
+            <span className="receipt-badge-status">✓ Comprobante interno de pago</span>
           </div>
           <div className="actions-right">
             <button className="btn-print-receipt" onClick={handlePrint}>
-              🖨️ Imprimir Ticket / Boleta
+              🖨️ Imprimir comprobante
             </button>
             <button className="btn-close-receipt" onClick={onClose}>
               ✕ Cerrar
@@ -129,45 +109,23 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
           </div>
         </div>
 
-        <form className="receipt-email-bar no-print" onSubmit={handleResendEmail}>
-          <input
-            type="email"
-            required
-            placeholder="Correo para enviar boleta (ej. tu_nombre@gmail.com)"
-            value={emailInput}
-            onChange={(e) => setEmailInput(e.target.value)}
-          />
-          <button type="submit" className="btn-resend-boleta">
-            📨 Reenviar Boleta al Correo
-          </button>
-        </form>
 
-        {emailResult && (
-          <div
-            className={`alert no-print ${emailResult.success ? "alert-success" : "alert-error"}`}
-            style={{ margin: "0 1.25rem 0.75rem" }}
-          >
-            {emailResult.message}
-          </div>
-        )}
-
-        {/* CONTENEDOR OFICIAL DE LA BOLETA ELECTRÓNICA PARA PANTALLA E IMPRESIÓN */}
+        {/* Comprobante interno de pago para consulta e impresión. No es un comprobante tributario. */}
         <div id="thermal-receipt-print-area" className="thermal-receipt-ticket">
           {/* Cabecera Empresa */}
           <div className="ticket-center-header">
             <div className="ticket-brand-symbol">🏮</div>
             <h2 className="ticket-company-title">FOUR SEAS INTERNATIONAL HOUSE S.A.C.</h2>
             <p className="ticket-company-subtitle">四海酒家 · RESTAURANTE Y CHIFA CANTONÉS</p>
-            <p className="ticket-line">R.U.C. N° 20525050891</p>
             <p className="ticket-line">Av. Aviación N.° 3124, San Borja, Lima</p>
             <p className="ticket-line">Central: (01) 225-8888 · WhatsApp: 987 654 321</p>
           </div>
 
           <div className="ticket-dashed-divider" />
 
-          {/* Cuadro de Boleta Electrónica */}
+          {/* Identificación del comprobante interno */}
           <div className="ticket-box-document">
-            <h3 className="ticket-doc-type">BOLETA DE VENTA ELECTRÓNICA</h3>
+            <h3 className="ticket-doc-type">COMPROBANTE INTERNO DE PAGO</h3>
             <p className="ticket-doc-number">{comprobanteId}</p>
           </div>
 
@@ -176,7 +134,7 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
           {/* Datos del Cliente y Operación */}
           <div className="ticket-details-meta">
             <div className="ticket-meta-row">
-              <span className="meta-lbl">FECHA EMISIÓN:</span>
+              <span className="meta-lbl">FECHA DE REGISTRO:</span>
               <span className="meta-val">{fechaEmision} {order.fechaHora}</span>
             </div>
             <div className="ticket-meta-row">
@@ -209,14 +167,6 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
               <span className="meta-lbl">MONEDA:</span>
               <span className="meta-val">SOLES (PEN)</span>
             </div>
-            {(order.boletaEmailEnvio?.correoDestino || order.cliente.email) && (
-              <div className="ticket-meta-row">
-                <span className="meta-lbl">CORREO ENVÍO:</span>
-                <span className="meta-val">
-                  {order.boletaEmailEnvio?.correoDestino || order.cliente.email}
-                </span>
-              </div>
-            )}
           </div>
 
           <div className="ticket-dashed-divider" />
@@ -256,22 +206,9 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
 
           <div className="ticket-dashed-divider" />
 
-          {/* Desglose Tributario (SUNAT) */}
           <div className="ticket-taxes-summary">
-            <div className="tax-row">
-              <span>OP. GRAVADA:</span>
-              <span>S/ {subtotalGravado.toFixed(2)}</span>
-            </div>
-            <div className="tax-row">
-              <span>I.G.V. (18.00%):</span>
-              <span>S/ {igv.toFixed(2)}</span>
-            </div>
-            <div className="tax-row">
-              <span>OP. EXONERADA:</span>
-              <span>S/ 0.00</span>
-            </div>
             <div className="tax-row ticket-grand-total">
-              <span>IMPORTE TOTAL:</span>
+              <span>TOTAL REGISTRADO:</span>
               <span>S/ {order.total.toFixed(2)}</span>
             </div>
           </div>
@@ -281,27 +218,10 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
 
           <div className="ticket-dashed-divider" />
 
-          {/* Pie legal y Código QR */}
+          {/* Aclaración del alcance del documento */}
           <div className="ticket-footer-legal">
-            <div className="ticket-qr-placeholder">
-              <div className="qr-sim-box">
-                <div className="qr-sim-corner top-left" />
-                <div className="qr-sim-corner top-right" />
-                <div className="qr-sim-corner bottom-left" />
-                <div className="qr-sim-pattern">
-                  ■ □ ■ ■ □ ■ ■<br />
-                  □ ■ □ ■ □ ■ □<br />
-                  ■ ■ □ ■ ■ □ ■<br />
-                  □ □ ■ □ ■ □ □<br />
-                  ■ ■ □ ■ □ ■ ■
-                </div>
-              </div>
-              <span className="qr-caption">Código Hash: aF49cK01+FsP9=</span>
-            </div>
-
             <p className="ticket-legal-text">
-              Representación impresa de la BOLETA DE VENTA ELECTRÓNICA.
-              Consulte su validez en www.sunat.gob.pe
+              Documento interno de control y constancia de pago. No constituye comprobante de pago electrónico ni acredita validación ante SUNAT.
             </p>
 
             <div className="ticket-thanks">
