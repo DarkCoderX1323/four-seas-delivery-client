@@ -6,6 +6,8 @@ import {
   confirmDeliveryAndPayment,
   getOrderForUser,
   listOrdersForUser,
+  listMotorizados,
+  assignOrderMotorizado,
   markOrderNotDelivered,
   placeOrderForUser
 } from "../services/order.service";
@@ -268,5 +270,46 @@ export const sendReceiptEmailController = async (
       status: "error",
       message: "No se pudo enviar la boleta al correo"
     });
+  }
+};
+
+export const listMotorizadosController = async (
+  req: AuthenticatedRequest,
+  res: Response
+) => {
+  try {
+    if (!req.authUser) return res.status(401).json({ status: "error", message: "No autenticado" });
+    const riders = await listMotorizados(req.authUser);
+    return res.status(200).json({ status: "success", total: riders.length, data: riders });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "No se pudo consultar la flota";
+    if (message.includes("permisos")) return res.status(403).json({ status: "error", message });
+    console.error("Error listing motorizados:", error);
+    return res.status(500).json({ status: "error", message: "No se pudo consultar la flota" });
+  }
+};
+
+export const assignMotorizadoController = async (
+  req: AuthenticatedRequest,
+  res: Response
+) => {
+  try {
+    if (!req.authUser) return res.status(401).json({ status: "error", message: "No autenticado" });
+    const idPedido = Number(req.params.id);
+    const idMotorizado = Number(req.body?.idMotorizado);
+    if (!Number.isSafeInteger(idPedido) || idPedido <= 0 || !Number.isSafeInteger(idMotorizado) || idMotorizado <= 0) {
+      return res.status(400).json({ status: "error", message: "Identificador de pedido o motorizado inválido" });
+    }
+    const result = await assignOrderMotorizado(idPedido, idMotorizado, req.authUser);
+    if (result.status === "forbidden") return res.status(403).json({ status: "error", message: "No tienes permisos para asignar motorizados" });
+    if (result.status === "not_found") return res.status(404).json({ status: "error", message: "Pedido no encontrado" });
+    return res.status(200).json({ status: "success", data: result.order });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "No se pudo asignar el motorizado";
+    if (message.includes("Solo se puede") || message.includes("motorizado no existe")) {
+      return res.status(400).json({ status: "error", message });
+    }
+    console.error("Error assigning motorizado:", error);
+    return res.status(500).json({ status: "error", message: "No se pudo asignar el motorizado" });
   }
 };
