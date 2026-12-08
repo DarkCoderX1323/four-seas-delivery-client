@@ -134,7 +134,7 @@ type NewOrderInput = Omit<
 interface OrderContextType {
   orders: Order[];
   createOrder: (orderData: NewOrderInput) => Promise<Order>;
-  updateOrderStatus: (idPedido: number, nuevoEstado: OrderStatus, usuario: string, nota?: string) => void;
+  updateOrderStatus: (idPedido: number, nuevoEstado: OrderStatus, usuario: string, nota?: string) => Promise<void>;
   confirmOrderDeliveryAndPayment: (
     idPedido: number,
     usuario: string,
@@ -145,7 +145,7 @@ interface OrderContextType {
       emailDestino?: string;
       confirmedByClient?: boolean;
     }
-  ) => void;
+  ) => Promise<void>;
   confirmClientPaymentAndEmailBoleta: (
     idPedido: number,
     usuario: string,
@@ -155,7 +155,7 @@ interface OrderContextType {
     idPedido: number,
     usuario: string,
     data: { motivo: string; detalle: string; evidenciaFoto?: string; evidenciaNombre?: string }
-  ) => void;
+  ) => Promise<void>;
   assignMotorizado: (idPedido: number, motorizadoNombre: string, usuario: string) => void;
   getOrderById: (idPedido: number) => Order | undefined;
   activeOrderId: number | null;
@@ -250,65 +250,20 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return created;
   };
 
-  const updateOrderStatus = (
+  const updateOrderStatus = async (
     idPedido: number,
     nuevoEstado: OrderStatus,
-    usuario: string,
+    _usuario: string,
     nota?: string
-  ) => {
-    const token = getStoredAuthToken();
-    if (token) {
-      void updateOrderStatusApi(idPedido, nuevoEstado, nota)
-        .then(replaceOrderInState)
-        .catch(() => {
-          // Si falla la sincronización remota, ya aplicamos actualización optimista
-        });
-    }
-
-    const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-
-    setOrders((prev) =>
-      prev.map((order) => {
-        if (order.idPedido !== idPedido) return order;
-
-        const isPaid =
-          nuevoEstado === "ENTREGADO"
-            ? true
-            : nuevoEstado === "CANCELADO" || nuevoEstado === "NO_ENTREGADO"
-            ? false
-            : order.pagoConfirmado;
-
-        const nextReceipt =
-          nuevoEstado === "ENTREGADO"
-            ? buildOfficialReceipt(order)
-            : nuevoEstado === "CANCELADO" || nuevoEstado === "NO_ENTREGADO"
-            ? undefined
-            : order.comprobante;
-
-        return {
-          ...order,
-          estado: nuevoEstado,
-          pagoConfirmado: isPaid,
-          pagoConfirmadoPor: nuevoEstado === "ENTREGADO" ? usuario : order.pagoConfirmadoPor,
-          fechaPagoConfirmado: nuevoEstado === "ENTREGADO" ? nowStr : order.fechaPagoConfirmado,
-          comprobante: nextReceipt,
-          historialEstados: [
-            ...order.historialEstados,
-            {
-              estado: nuevoEstado,
-              fechaHora: nowStr,
-              usuario,
-              nota: nota || `Estado actualizado manualmente a ${nuevoEstado}`
-            }
-          ]
-        };
-      })
-    );
+  ): Promise<void> => {
+    if (!getStoredAuthToken()) throw new Error("Debes iniciar sesión para actualizar el pedido.");
+    const updated = await updateOrderStatusApi(idPedido, nuevoEstado, nota);
+    replaceOrderInState(updated);
   };
 
-  const confirmOrderDeliveryAndPayment = (
+  const confirmOrderDeliveryAndPayment = async (
     idPedido: number,
-    usuario: string,
+    _usuario: string,
     options?: {
       nota?: string;
       evidenciaFoto?: string;
@@ -316,77 +271,15 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       emailDestino?: string;
       confirmedByClient?: boolean;
     }
-  ) => {
-    const token = getStoredAuthToken();
-    if (token) {
-      void confirmOrderPaymentApi(idPedido, {
-        nota: options?.nota,
-        evidenciaFoto: options?.evidenciaFoto,
-        evidenciaNombre: options?.evidenciaNombre,
-        emailDestino: options?.emailDestino
-      })
-        .then(replaceOrderInState)
-        .catch(() => {
-          // Respaldo optimista local
-        });
-    }
-
-    const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    const noteText =
-      options?.nota?.trim() ||
-      "Pedido entregado en mano al cliente y pago verificado e ingresado en sistema.";
-
-    setOrders((prev) =>
-      prev.map((order) => {
-        if (order.idPedido !== idPedido) return order;
-
-        const officialReceipt = buildOfficialReceipt(order);
-        const targetEmail = (options?.emailDestino || order.cliente.email || "").trim().toLowerCase();
-        const hasValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail);
-        const nextEmailDispatch: OrderReceiptEmailDispatch | undefined = hasValidEmail
-          ? {
-              enviada: true,
-              correoDestino: targetEmail,
-              fechaHora: nowStr,
-              asunto: `Boleta Electrónica ${officialReceipt.idComprobante} - Four Seas`,
-              reenvios: (order.boletaEmailEnvio?.reenvios || 0) + 1
-            }
-          : order.boletaEmailEnvio;
-
-        return {
-          ...order,
-          cliente: hasValidEmail ? { ...order.cliente, email: targetEmail } : order.cliente,
-          estado: "ENTREGADO",
-          pagoConfirmado: true,
-          pagoConfirmadoPor: usuario,
-          fechaPagoConfirmado: nowStr,
-          clienteConfirmadoPago: options?.confirmedByClient ? true : order.clienteConfirmadoPago,
-          comprobante: officialReceipt,
-          boletaEmailEnvio: nextEmailDispatch,
-          evidenciaEntrega:
-            options?.evidenciaFoto || options?.nota
-              ? {
-                  foto: options?.evidenciaFoto,
-                  nombre: options?.evidenciaNombre,
-                  nota: options?.nota?.trim()
-                }
-              : order.evidenciaEntrega,
-          historialEstados: [
-            ...order.historialEstados,
-            {
-              estado: "ENTREGADO",
-              fechaHora: nowStr,
-              usuario,
-              nota: hasValidEmail
-                ? `${noteText} (Comprobante ${officialReceipt.idComprobante} emitido y enviado a ${targetEmail})`
-                : `${noteText} (Comprobante ${officialReceipt.idComprobante} emitido)`,
-              evidenciaFoto: options?.evidenciaFoto,
-              evidenciaNombre: options?.evidenciaNombre
-            }
-          ]
-        };
-      })
-    );
+  ): Promise<void> => {
+    if (!getStoredAuthToken()) throw new Error("Debes iniciar sesión para confirmar la entrega.");
+    const updated = await confirmOrderPaymentApi(idPedido, {
+      nota: options?.nota,
+      evidenciaFoto: options?.evidenciaFoto,
+      evidenciaNombre: options?.evidenciaNombre,
+      emailDestino: options?.emailDestino
+    });
+    replaceOrderInState(updated);
   };
 
   const confirmClientPaymentAndEmailBoleta = async (
