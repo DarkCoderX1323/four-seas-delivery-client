@@ -175,6 +175,13 @@ export const confirmOrderPaymentController = async (
 
     return res.status(200).json({ status: "success", data: result.order });
   } catch (error) {
+    const message = error instanceof Error ? error.message : "No se pudo confirmar la entrega y pago";
+    if (message.includes("pedido en camino")) {
+      return res.status(400).json({ status: "error", message });
+    }
+    if (message.includes("no está asignado")) {
+      return res.status(403).json({ status: "error", message });
+    }
     console.error("Error confirming order payment:", error);
     return res.status(500).json({
       status: "error",
@@ -212,8 +219,11 @@ export const reportFailedDeliveryController = async (
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "No se pudo registrar la incidencia";
-    if (message.includes("Debes indicar")) {
+    if (message.includes("Debes indicar") || message.includes("pedido en camino")) {
       return res.status(400).json({ status: "error", message });
+    }
+    if (message.includes("no está asignado")) {
+      return res.status(403).json({ status: "error", message });
     }
     console.error("Error reporting failed delivery:", error);
     return res.status(500).json({
