@@ -1,4 +1,6 @@
 import {
+  assignMotorizadoInDb,
+  findActiveMotorizados,
   confirmOrderPaymentInDb,
   createOrderInDb,
   CreateOrderDbInput,
@@ -186,4 +188,29 @@ export const markOrderNotDelivered = async (
       evidenciaNombre: data.evidenciaNombre
     }
   );
+};
+
+export const listMotorizados = async (user: AuthenticatedUser) => {
+  if (!hasRole(user, "ADMINISTRADOR", "RECEPCION")) {
+    throw new Error("No tienes permisos para consultar la flota");
+  }
+  return findActiveMotorizados();
+};
+
+export const assignOrderMotorizado = async (
+  idPedido: number,
+  idMotorizado: number,
+  user: AuthenticatedUser
+) => {
+  if (!hasRole(user, "ADMINISTRADOR", "RECEPCION")) {
+    return { status: "forbidden" as const };
+  }
+  const updated = await assignMotorizadoInDb(
+    idPedido,
+    idMotorizado,
+    Number(user.idUsuario)
+  );
+  return updated
+    ? { status: "ok" as const, order: updated }
+    : { status: "not_found" as const };
 };
