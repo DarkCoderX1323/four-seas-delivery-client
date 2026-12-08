@@ -7,6 +7,7 @@ import {
   updateProduct as updateProductApi
 } from "../services/product.service";
 import { getCategories } from "../services/category.service";
+import { useAuth } from "./AuthContext";
 import { MOCK_PRODUCTS, MOCK_CATEGORIES } from "../services/mockData";
 import {
   getDeliveryZonesApi,
@@ -38,15 +39,15 @@ interface StoreContextType {
   categories: Category[];
   loading: boolean;
   isLiveApi: boolean;
-  toggleProductAvailability: (idProducto: string) => void;
-  resetAllProductsAvailability: () => void;
-  updateProductPrice: (idProducto: string, newPrice: string) => void;
+  toggleProductAvailability: (idProducto: string) => Promise<void>;
+  resetAllProductsAvailability: () => Promise<void>;
+  updateProductPrice: (idProducto: string, newPrice: string) => Promise<void>;
   addProduct: (input: CreateProductInput) => Promise<Product>;
   updateProductDetails: (
     idProducto: string,
     updates: Partial<Pick<Product, "nombre" | "precio" | "descripcion" | "imagen" | "disponible" | "idCategoria" | "categoria">>
-  ) => void;
-  deleteProduct: (idProducto: string) => void;
+  ) => Promise<void>;
+  deleteProduct: (idProducto: string) => Promise<void>;
   refreshCatalog: () => Promise<void>;
   outOfStockCount: number;
 
@@ -100,6 +101,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [estimatedDeliveryTime, setEstimatedDeliveryTime] = useState<string>("35 - 50 min");
 
   // 2. Catálogo de productos y categorías
+  const { user } = useAuth();
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -188,10 +190,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       const [catsData, prodsData] = await Promise.all([
         getCategories(),
-        getProducts()
+        getProducts(undefined, true)
       ]);
 
-      if (Array.isArray(catsData) && Array.isArray(prodsData) && prodsData.length > 0) {
+      if (Array.isArray(catsData) && Array.isArray(prodsData)) {
         mergeCatalogWithLocalOverrides(catsData, prodsData);
         setIsLiveApi(true);
       } else {
@@ -233,167 +235,58 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     localStorage.setItem(STORE_PRODUCTS_KEY, JSON.stringify(stockMap));
   };
 
-  const toggleProductAvailability = (idProducto: string) => {
-    setProducts((prev) => {
-      const updated = prev.map((p) =>
-        p.idProducto === idProducto ? { ...p, disponible: !p.disponible } : p
-      );
-      saveStockMap(updated);
-      return updated;
-    });
-  };
-
-  const resetAllProductsAvailability = () => {
-    setProducts((prev) => {
-      const updated = prev.map((p) => ({ ...p, disponible: true }));
-      saveStockMap(updated);
-      return updated;
-    });
-  };
-
-  const updateProductPrice = (idProducto: string, newPrice: string) => {
-    const priceMap = readJsonStorage<Record<string, string>>(STORE_PRICES_KEY, {});
-    priceMap[idProducto] = newPrice;
-    localStorage.setItem(STORE_PRICES_KEY, JSON.stringify(priceMap));
-
-    const customProds = readJsonStorage<Product[]>(STORE_CUSTOM_PRODUCTS_KEY, []);
-    const customUpdated = customProds.map((p) =>
-      p.idProducto === idProducto ? { ...p, precio: newPrice } : p
-    );
-    localStorage.setItem(STORE_CUSTOM_PRODUCTS_KEY, JSON.stringify(customUpdated));
-
-    setProducts((prev) =>
-      prev.map((p) => (p.idProducto === idProducto ? { ...p, precio: newPrice } : p))
-    );
-
-    if (isLiveApi && /^\d+$/.test(idProducto)) {
-      updateProductApi(idProducto, { precio: newPrice }).catch(() => {
-        // Fallback local ya persistido
-      });
+  const toggleProductAvailability = async (idProducto: string): Promise<void> => {
+    const product = products.find((item) => item.idProducto === idProducto);
+    if (!product || !/^\\d+$/.test(idProducto)) {
+      throw new Error("El producto no está sincronizado con el catálogo del servidor");
     }
+    const updated = await updateProductApi(idProducto, { disponible: !product.disponible });
+    setProducts((prev) => prev.map((item) => item.idProducto === idProducto ? updated : item));
+  };
+
+  const resetAllProductsAvailability = async (): Promise<void> => {
+    const unavailable = products.filter((item) => !item.disponible && /^\\d+$/.test(item.idProducto));
+    const updated = await Promise.all(unavailable.map((item) =>
+      updateProductApi(item.idProducto, { disponible: true })
+    ));
+    setProducts((prev) => prev.map((item) =>
+      updated.find((saved) => saved.idProducto === item.idProducto) || item
+    ));
+  };
+
+  const updateProductPrice = async (idProducto: string, newPrice: string): Promise<void> => {
+    if (!/^\\d+$/.test(idProducto)) throw new Error("ID de producto inválido");
+    const updated = await updateProductApi(idProducto, { precio: newPrice });
+    setProducts((prev) => prev.map((item) => item.idProducto === idProducto ? updated : item));
   };
 
   const addProduct = async (input: CreateProductInput): Promise<Product> => {
-    const cleanName = input.nombre.trim();
-    const formattedPrice = Number(input.precio).toFixed(2);
-    const nuevaCatNombre = input.nuevaCategoria?.trim();
-
-    let resolvedCategoryId = input.idCategoria || categories[0]?.idCategoria || "1";
-    let resolvedCategoryName =
-      categories.find((c) => c.idCategoria === resolvedCategoryId)?.nombre || "Platos de fondo";
-
-    if (nuevaCatNombre) {
-      const existingCat = categories.find(
-        (c) => c.nombre.toLowerCase() === nuevaCatNombre.toLowerCase()
-      );
-      if (existingCat) {
-        resolvedCategoryId = existingCat.idCategoria;
-        resolvedCategoryName = existingCat.nombre;
-      } else {
-        const newCat: Category = {
-          idCategoria: `cat_${Date.now()}`,
-          nombre: nuevaCatNombre
-        };
-        resolvedCategoryId = newCat.idCategoria;
-        resolvedCategoryName = newCat.nombre;
-
-        const customCats = readJsonStorage<Category[]>(STORE_CUSTOM_CATEGORIES_KEY, []);
-        customCats.push(newCat);
-        localStorage.setItem(STORE_CUSTOM_CATEGORIES_KEY, JSON.stringify(customCats));
-        setCategories((prev) => [...prev, newCat]);
-      }
-    }
-
-    if (isLiveApi) {
-      try {
-        const createdFromApi = await createProductApi({
-          ...input,
-          nombre: cleanName,
-          precio: formattedPrice,
-          idCategoria: nuevaCatNombre ? undefined : resolvedCategoryId,
-          nuevaCategoria: nuevaCatNombre
-        });
-        await refreshCatalog();
-        return createdFromApi;
-      } catch {
-        // Fallback a guardado local si API falla
-      }
-    }
-
-    const newProduct: Product = {
-      idProducto: `custom_${Date.now()}`,
-      idCategoria: resolvedCategoryId,
-      categoria: resolvedCategoryName,
-      nombre: cleanName,
-      precio: formattedPrice,
-      disponible: input.disponible !== false,
-      imagen: input.imagen?.trim() || undefined,
-      descripcion: input.descripcion?.trim() || undefined
-    };
-
-    const customProds = readJsonStorage<Product[]>(STORE_CUSTOM_PRODUCTS_KEY, []);
-    customProds.unshift(newProduct);
-    localStorage.setItem(STORE_CUSTOM_PRODUCTS_KEY, JSON.stringify(customProds));
-
-    setProducts((prev) => {
-      const next = [newProduct, ...prev];
-      saveStockMap(next);
-      return next;
+    if (!isLiveApi) throw new Error("El catálogo no está conectado al servidor. No se puede guardar el plato.");
+    const created = await createProductApi({
+      ...input,
+      nombre: input.nombre.trim(),
+      precio: Number(input.precio).toFixed(2),
+      nuevaCategoria: input.nuevaCategoria?.trim() || undefined
     });
-
-    return newProduct;
+    await refreshCatalog();
+    return created;
   };
 
-  const updateProductDetails = (
+  const updateProductDetails = async (
     idProducto: string,
-    updates: Partial<
-      Pick<
-        Product,
-        "nombre" | "precio" | "descripcion" | "imagen" | "disponible" | "idCategoria" | "categoria"
-      >
-    >
-  ) => {
-    const customProds = readJsonStorage<Product[]>(STORE_CUSTOM_PRODUCTS_KEY, []);
-    const updatedCustom = customProds.map((p) =>
-      p.idProducto === idProducto ? { ...p, ...updates } : p
-    );
-    localStorage.setItem(STORE_CUSTOM_PRODUCTS_KEY, JSON.stringify(updatedCustom));
-
-    if (updates.precio !== undefined) {
-      const priceMap = readJsonStorage<Record<string, string>>(STORE_PRICES_KEY, {});
-      priceMap[idProducto] = updates.precio;
-      localStorage.setItem(STORE_PRICES_KEY, JSON.stringify(priceMap));
-    }
-
-    setProducts((prev) => {
-      const next = prev.map((p) =>
-        p.idProducto === idProducto ? { ...p, ...updates } : p
-      );
-      saveStockMap(next);
-      return next;
-    });
-
-    if (isLiveApi && /^\d+$/.test(idProducto)) {
-      updateProductApi(idProducto, updates).catch(() => {
-        // Fallback local ya persistido
-      });
-    }
+    updates: Partial<Pick<Product, "nombre" | "precio" | "descripcion" | "imagen" | "disponible" | "idCategoria" | "categoria">>
+  ): Promise<void> => {
+    if (!/^\\d+$/.test(idProducto)) throw new Error("ID de producto inválido");
+    const updated = await updateProductApi(idProducto, updates);
+    setProducts((prev) => prev.map((item) => item.idProducto === idProducto ? updated : item));
   };
 
-  const deleteProduct = (idProducto: string) => {
-    const customProds = readJsonStorage<Product[]>(STORE_CUSTOM_PRODUCTS_KEY, []);
-    const filteredCustom = customProds.filter((p) => p.idProducto !== idProducto);
-    localStorage.setItem(STORE_CUSTOM_PRODUCTS_KEY, JSON.stringify(filteredCustom));
-
-    if (!idProducto.startsWith("custom_")) {
-      const deletedIds = readJsonStorage<string[]>(STORE_DELETED_PRODUCTS_KEY, []);
-      if (!deletedIds.includes(idProducto)) {
-        deletedIds.push(idProducto);
-        localStorage.setItem(STORE_DELETED_PRODUCTS_KEY, JSON.stringify(deletedIds));
-      }
-    }
-
-    setProducts((prev) => prev.filter((p) => p.idProducto !== idProducto));
+  // Retirar un producto equivale a marcarlo no disponible; se conserva la fila
+  // para no romper detalles de pedidos históricos ni claves foráneas.
+  const deleteProduct = async (idProducto: string): Promise<void> => {
+    if (!/^\\d+$/.test(idProducto)) throw new Error("ID de producto inválido");
+    const updated = await updateProductApi(idProducto, { disponible: false });
+    setProducts((prev) => prev.map((item) => item.idProducto === idProducto ? updated : item));
   };
 
   const outOfStockCount = products.filter((p) => !p.disponible).length;
