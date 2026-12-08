@@ -265,6 +265,9 @@ export const sendReceiptEmailController = async (
     if (message.includes("no es válido") || message.includes("no entregado")) {
       return res.status(400).json({ status: "error", message });
     }
+    if (message.includes("no está configurado")) {
+      return res.status(501).json({ status: "error", message });
+    }
     console.error("Error sending receipt email:", error);
     return res.status(500).json({
       status: "error",
