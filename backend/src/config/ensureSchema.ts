@@ -6,7 +6,8 @@ async function safeQuery(sql: string, label: string): Promise<void> {
   try {
     await pool.query(sql);
   } catch (err) {
-    console.warn(`[ensureSchema] Paso omitido (${label}):`, err instanceof Error ? err.message : err);
+    console.error(`[ensureSchema] Falló el paso obligatorio (${label}):`, err);
+    throw err;
   }
 }
 
