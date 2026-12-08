@@ -303,7 +303,7 @@ async function applySchema(): Promise<void> {
 
   await safeQuery(
     `
-    DO $
+    DO $ 
     BEGIN
       IF NOT EXISTS (
         SELECT 1 FROM pg_constraint
