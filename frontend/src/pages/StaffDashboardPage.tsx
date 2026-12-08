@@ -25,7 +25,7 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
     updateOrderStatus,
     confirmOrderDeliveryAndPayment,
     reportFailedDelivery,
-    assignMotorizado
+    dispatchOrder
   } = useOrders();
   const { user, isAuthenticated, setIsAuthModalOpen, setAuthModalTab } = useAuth();
   const { isStoreOpen, toggleStoreOpen, outOfStockCount, deliveryZones } = useStore();
@@ -946,7 +946,6 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
                           className="btn-action-primary"
                           disabled={!selectedMotorizado || isAssigningOrder === order.idPedido}
                           onClick={() => {
-                            const agentName = `${user.nombreCompleto} (Recepción)`;
                             const rider = motorizados.find((item) => item.idUsuario === selectedMotorizado);
                             if (!rider) {
                               triggerFeedback("❌ Selecciona un motorizado activo.");
@@ -955,11 +954,9 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
                             setIsAssigningOrder(order.idPedido);
                             void (async () => {
                               try {
-                                await assignMotorizado(order.idPedido, selectedMotorizado);
-                                await updateOrderStatus(
+                                await dispatchOrder(
                                   order.idPedido,
-                                  "EN_CAMINO",
-                                  agentName,
+                                  selectedMotorizado,
                                   `Despachado con ${rider.nombreCompleto}`
                                 );
                                 triggerFeedback(`🛵 Pedido #${order.idPedido} despachado con ${rider.nombreCompleto}`);
