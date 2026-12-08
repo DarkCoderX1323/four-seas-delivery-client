@@ -18,8 +18,35 @@ app.set("trust proxy", 1);
 // MIDDLEWARES
 // ======================================================
 
+const configuredOrigins = (process.env.CORS_ORIGINS || "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+const allowedOrigins = new Set([
+  "https://four-seas-delivery-client.vercel.app",
+  ...configuredOrigins,
+  ...(process.env.NODE_ENV === "production"
+    ? []
+    : ["http://localhost:5173", "http://127.0.0.1:5173"])
+]);
+
 app.use((req, res, next) => {
-  res.header("Access-Control-Allow-Origin", "*");
+  const origin = req.headers.origin;
+
+  res.vary("Origin");
+  if (origin) {
+    if (!allowedOrigins.has(origin)) {
+      res.status(403).json({
+        status: "error",
+        message: "Origen no autorizado"
+      });
+      return;
+    }
+
+    res.header("Access-Control-Allow-Origin", origin);
+  }
+
   res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, PATCH, OPTIONS");
   res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization");
   if (req.method === "OPTIONS") {
