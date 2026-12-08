@@ -181,7 +181,7 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
   // Descarga de Excel/CSV en 1 clic
   const handleQuickExportCSV = () => {
     let csv = "\uFEFF";
-    csv += "FOUR SEAS INTERNATIONAL HOUSE S.A.C.;RUC: 20525050891\n";
+    csv += "FOUR SEAS INTERNATIONAL HOUSE S.A.C.;REPORTE INTERNO DE CONTROL\n";
     csv += `REPORTE CONSOLIDADO DE PEDIDOS;Emisión:;${new Date().toLocaleDateString("es-PE")} ${new Date().toLocaleTimeString("es-PE")}\n\n`;
     csv += "ID Pedido;Hora;Cliente;Teléfono;Distrito;Dirección;Método Pago;Pago Confirmado;Subtotal (S/);Envío (S/);Total (S/);Estado;Motorizado;Comprobante;Motivo Incidencia\n";
     orders.forEach((o) => {
@@ -1170,7 +1170,7 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
         onClose={() => setIsZonesModalOpen(false)}
       />
 
-      {/* Modal de Comprobante / Boleta de Venta Electrónica */}
+      {/* Modal de comprobante interno de pago */}
       {selectedOrderForReceipt && (
         <PaymentReceiptModal
           order={selectedOrderForReceipt}
