@@ -21,8 +21,8 @@ export interface CreateProductInput {
   disponible?: boolean;
 }
 
-export const getProducts = async (categoryId?: string | number): Promise<Product[]> => {
-  const params = categoryId ? { categoryId } : undefined;
+export const getProducts = async (categoryId?: string | number, includeUnavailable = false): Promise<Product[]> => {
+  const params = { ...(categoryId ? { categoryId } : {}), ...(includeUnavailable ? { includeUnavailable: true } : {}) };
   const response = await api.get("/api/products", { params });
   return response.data.data;
 };
