@@ -23,7 +23,9 @@ export interface CreateProductInput {
 
 export const getProducts = async (categoryId?: string | number, includeUnavailable = false): Promise<Product[]> => {
   const params = { ...(categoryId ? { categoryId } : {}), ...(includeUnavailable ? { includeUnavailable: true } : {}) };
-  const response = await api.get("/api/products", { params });
+  const response = includeUnavailable
+    ? await api.get("/api/products/admin")
+    : await api.get("/api/products", { params });
   return response.data.data;
 };
 
