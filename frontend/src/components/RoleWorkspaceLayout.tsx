@@ -868,6 +868,16 @@ export const RoleWorkspaceLayout: React.FC<RoleWorkspaceLayoutProps> = ({
                     <strong>{user.nombreCompleto}</strong>
                     <span>{user.email || `@${user.nombreUsuario}`}</span>
                     <small>{roleUi.badgeLabel}</small>
+                    {allowedRole === "CLIENTE" && (
+                      <div className="workspace-loyalty-pill">
+                        <span>🏆 {user.puntosAcumulados ?? 0} pts</span>
+                        {user.codigoReferido && (
+                          <span title="Tu código para invitar familiares o amigos">
+                            · Ref: <b>{user.codigoReferido}</b>
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <button
@@ -882,6 +892,22 @@ export const RoleWorkspaceLayout: React.FC<RoleWorkspaceLayoutProps> = ({
                     <span>👤</span>
                     <span>Mi Perfil y Dirección</span>
                   </button>
+
+                  {allowedRole === "CLIENTE" && user.codigoReferido && (
+                    <a
+                      role="menuitem"
+                      className="workspace-user-menu-item"
+                      href={`https://wa.me/?text=${encodeURIComponent(
+                        `¡Hola! 🏮 Te recomiendo pedir chifa al wok en Four Seas. Regístrate con mi código ${user.codigoReferido} en ${window.location.origin}/?ref=${user.codigoReferido} y gana puntos de bienvenida.`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setIsUserMenuOpen(false)}
+                    >
+                      <span>🎁</span>
+                      <span>Invitar amigo por WhatsApp</span>
+                    </a>
+                  )}
 
                   {allowedRole === "CLIENTE" && (
                     <button

@@ -1,6 +1,7 @@
-import React from "react";
+import React, { useState } from "react";
 import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
+import { trackFunnelEventApi } from "../services/analytics.service";
 
 interface CartDrawerProps {
   onOpenCheckout: () => void;
@@ -16,17 +17,42 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ onOpenCheckout }) => {
     removeFromCart,
     clearCart,
     subtotal,
-    totalItems
+    totalItems,
+    appliedPromo,
+    promoDiscount,
+    promoDetail,
+    applyPromoCode,
+    removePromo
   } = useCart();
 
-  const { requireAuth } = useAuth();
+  const { requireAuth, isAuthenticated } = useAuth();
+  const [promoInput, setPromoInput] = useState("");
+  const [promoFeedback, setPromoFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [applyingPromo, setApplyingPromo] = useState(false);
 
   if (!isCartOpen) return null;
 
   const deliveryCost = subtotal > 0 ? 5.0 : 0;
-  const grandTotal = subtotal + deliveryCost;
+  const grandTotal = Math.max(0, subtotal - promoDiscount + deliveryCost);
+
+  const handleApplyPromo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setApplyingPromo(true);
+    setPromoFeedback(null);
+    const res = await applyPromoCode(promoInput);
+    setApplyingPromo(false);
+    setPromoFeedback({ ok: res.success, text: res.message });
+    if (res.success) setPromoInput("");
+  };
 
   const handleProceed = () => {
+    if (!isAuthenticated) {
+      void trackFunnelEventApi({
+        tipoEvento: "FRICCION_LOGIN",
+        detalle: "Se solicitó iniciar sesión o registrarse al ir a pagar",
+        monto: subtotal
+      });
+    }
     setIsCartOpen(false);
     requireAuth(
       "Para confirmar tu pedido de chifa y realizar el seguimiento en tiempo real, por favor inicia sesión o crea tu cuenta.",
@@ -145,10 +171,54 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ onOpenCheckout }) => {
             </div>
 
             <div className="cart-summary">
+              <div className="cart-promo-box">
+                {appliedPromo ? (
+                  <div className="cart-promo-applied">
+                    <div>
+                      <strong>🎁 {appliedPromo.codigo}</strong>
+                      <small>{promoDetail || appliedPromo.titulo}</small>
+                    </div>
+                    <button
+                      type="button"
+                      className="cart-promo-remove-btn"
+                      onClick={() => {
+                        removePromo();
+                        setPromoFeedback(null);
+                      }}
+                    >
+                      Quitar
+                    </button>
+                  </div>
+                ) : (
+                  <form onSubmit={handleApplyPromo} className="cart-promo-form">
+                    <input
+                      type="text"
+                      placeholder="Código oferta (ej. TAYPA18)"
+                      value={promoInput}
+                      onChange={(e) => setPromoInput(e.target.value)}
+                    />
+                    <button type="submit" disabled={applyingPromo}>
+                      {applyingPromo ? "..." : "Aplicar"}
+                    </button>
+                  </form>
+                )}
+                {promoFeedback && (
+                  <p className={`cart-promo-feedback ${promoFeedback.ok ? "ok" : "err"}`}>
+                    {promoFeedback.text}
+                  </p>
+                )}
+              </div>
+
               <div className="summary-row">
                 <span>Subtotal platos:</span>
                 <span>S/ {subtotal.toFixed(2)}</span>
               </div>
+              {promoDiscount > 0 && (
+                <div className="summary-row" style={{ color: "#15803d", fontWeight: 700 }}>
+                  <span>Descuento ({appliedPromo?.codigo}):</span>
+                  <span>-S/ {promoDiscount.toFixed(2)}</span>
+                </div>
+              )}
               <div className="summary-row">
                 <span>Costo de delivery estimado:</span>
                 <span>S/ {deliveryCost.toFixed(2)}</span>

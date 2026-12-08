@@ -5,6 +5,7 @@ import {
   findAuthProfileById,
   findAuthUserByUsernameOrEmail,
   findClientsTraceability,
+  findUserByReferralCode,
   touchUserActivity,
   updateUserProfile
 } from "../repositories/auth.repository";
@@ -18,6 +19,7 @@ export const registerClientAccount = async (input: {
   telefono?: string;
   direccion?: string;
   distrito?: string;
+  codigoReferido?: string;
 }) => {
   const email = input.email.trim().toLowerCase();
   const authProvider: "LOCAL" | "GMAIL" =
@@ -56,6 +58,10 @@ export const registerClientAccount = async (input: {
   }
 
   const passwordHash = await bcrypt.hash(password, 10);
+  const referidoPorId = input.codigoReferido?.trim()
+    ? await findUserByReferralCode(input.codigoReferido)
+    : null;
+
   const profile = await createClientAccount({
     nombreUsuario,
     nombreCompleto,
@@ -64,7 +70,8 @@ export const registerClientAccount = async (input: {
     passwordHash,
     telefono,
     direccion,
-    distrito
+    distrito,
+    referidoPorId
   });
 
   const token = signAuthToken({

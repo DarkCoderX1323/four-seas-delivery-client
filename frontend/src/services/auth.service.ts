@@ -12,6 +12,8 @@ export interface BackendAuthProfile {
   telefono: string | null;
   direccion: string | null;
   distrito: string | null;
+  puntosAcumulados?: number;
+  codigoReferido?: string | null;
 }
 
 export interface BackendAuthResponse {
@@ -27,6 +29,8 @@ export interface BackendClientTraceRecord {
   email: string | null;
   telefono: string | null;
   distrito: string | null;
+  puntosAcumulados?: number;
+  codigoReferido?: string | null;
   fechaRegistro: string;
   ultimoAcceso: string | null;
   ultimaActividad: string | null;
@@ -59,6 +63,8 @@ export function mapBackendProfileToAuthUser(profile: BackendAuthProfile): AuthUs
     telefono: profile.telefono || undefined,
     direccion: profile.direccion || undefined,
     distrito: profile.distrito || undefined,
+    puntosAcumulados: profile.puntosAcumulados ?? 0,
+    codigoReferido: profile.codigoReferido || undefined,
     rol
   };
 }
@@ -72,6 +78,7 @@ export const registerClientApi = async (payload: {
   telefono?: string;
   direccion?: string;
   distrito?: string;
+  codigoReferido?: string;
 }): Promise<BackendAuthResponse> => {
   const response = await api.post<{ data: BackendAuthResponse }>("/api/auth/register", payload);
   return response.data.data;

@@ -28,6 +28,8 @@ export interface AuthUser {
   telefono?: string;
   direccion?: string;
   distrito?: string;
+  puntosAcumulados?: number;
+  codigoReferido?: string;
   rol: UserRole;
   createdAt?: string;
   lastLoginAt?: string;
@@ -66,6 +68,7 @@ export interface AuthContextType {
     direccion?: string;
     distrito?: string;
     authProvider?: AuthProviderKind;
+    codigoReferido?: string;
   }) => Promise<{ success: boolean; message?: string }>;
   updateProfile: (data: {
     nombreCompleto: string;
@@ -258,6 +261,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         email: r.email || undefined,
         telefono: r.telefono || undefined,
         distrito: r.distrito || undefined,
+        puntosAcumulados: r.puntosAcumulados ?? 0,
+        codigoReferido: r.codigoReferido || undefined,
         rol: "CLIENTE",
         createdAt: r.fechaRegistro,
         lastLoginAt: r.ultimoAcceso || undefined,
@@ -586,6 +591,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     direccion?: string;
     distrito?: string;
     authProvider?: AuthProviderKind;
+    codigoReferido?: string;
   }): Promise<{ success: boolean; message?: string }> => {
     const cleanName = data.nombreCompleto.trim();
     const cleanEmail = data.email.trim().toLowerCase();
@@ -620,7 +626,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           password: data.password,
           telefono: data.telefono?.trim() || "987654321",
           direccion: data.direccion?.trim() || currentAddress,
-          distrito: data.distrito || "San Isidro"
+          distrito: data.distrito || "San Isidro",
+          codigoReferido: data.codigoReferido?.trim() || undefined
         })
       );
 

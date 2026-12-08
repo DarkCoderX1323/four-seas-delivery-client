@@ -74,6 +74,8 @@ export interface Order {
   items: OrderItem[];
   subtotal: number;
   costoEnvio: number;
+  descuento?: number;
+  codigoPromocion?: string;
   total: number;
   metodoPago: string;
   montoEfectivo?: string;
@@ -307,7 +309,9 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           costoEnvio: orderData.costoEnvio,
           total: orderData.total,
           metodoPago: orderData.metodoPago,
-          comentarios: orderData.comentarios
+          comentarios: orderData.comentarios,
+          codigoPromocion: orderData.codigoPromocion,
+          descuento: orderData.descuento
         });
         setOrders((prev) => [created, ...prev.filter((o) => o.idPedido !== created.idPedido)]);
         setActiveOrderId(created.idPedido);

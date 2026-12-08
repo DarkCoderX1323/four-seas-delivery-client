@@ -8,6 +8,8 @@ import productRoutes from "./routes/product.routes";
 import categoryRoutes from "./routes/category.routes";
 import authRoutes from "./routes/auth.routes";
 import orderRoutes from "./routes/order.routes";
+import analyticsRoutes from "./routes/analytics.routes";
+import promoRoutes from "./routes/promo.routes";
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -85,7 +87,7 @@ app.get("/api/health", async (_req, res) => {
 
     res.status(200).json({
       status: "healthy",
-      features: ["auth", "orders", "clients-analytics", "ensureSchema"],
+      features: ["auth", "orders", "clients-analytics", "funnel-analytics", "promos", "ensureSchema"],
       connection: result.rows[0]
     });
 
@@ -108,6 +110,8 @@ app.use("/api/categories", categoryRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/orders", orderRoutes);
+app.use("/api/analytics", analyticsRoutes);
+app.use("/api/promos", promoRoutes);
 
 // ======================================================
 // SERVER

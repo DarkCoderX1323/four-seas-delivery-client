@@ -7,6 +7,7 @@ import { StockManagementModal } from "../components/StockManagementModal";
 import { DeliveryZonesModal } from "../components/DeliveryZonesModal";
 import { PaymentReceiptModal } from "../components/PaymentReceiptModal";
 import { RiderDeliveryCard } from "../components/RiderDeliveryCard";
+import { LiveFunnelPanel } from "../components/LiveFunnelPanel";
 import { useStore } from "../context/StoreContext";
 
 interface StaffDashboardPageProps {
@@ -470,6 +471,9 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
               </div>
             </div>
           </div>
+
+          {/* 1.5 Monitor en Vivo de Conectados, Embudo de Compra y Fricción */}
+          <LiveFunnelPanel />
 
           {/* 2. Embudo Operativo en Tiempo Real (Live Pipeline Bar) */}
           <div className="live-pipeline-card">

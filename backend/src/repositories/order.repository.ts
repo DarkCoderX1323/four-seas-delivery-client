@@ -24,6 +24,8 @@ export interface CreateOrderDbInput {
   total: number;
   metodoPago: string;
   comentarios?: string;
+  codigoPromocion?: string;
+  descuento?: number;
 }
 
 export interface OrderRecord {
@@ -339,6 +341,12 @@ export const createOrderInDb = async (
       idZona = zoneInsert.rows[0].id_zona;
     }
 
+    const promoCodeClean = data.codigoPromocion?.trim().toUpperCase() || null;
+    const discountAmount =
+      data.descuento !== undefined && Number.isFinite(Number(data.descuento))
+        ? Math.max(0, Number(Number(data.descuento).toFixed(2)))
+        : 0;
+
     // 3. Crear pedido con pago_confirmado = FALSE y SIN comprobante emitido aún
     const orderInsert = await client.query<{ id_pedido: number }>(
       `
@@ -357,9 +365,11 @@ export const createOrderInDb = async (
         total,
         metodo_pago,
         comentarios,
+        codigo_promocion,
+        descuento,
         pago_confirmado
       )
-      VALUES ($1, $2, $2, $3, 'PENDIENTE', $4, $5, $6, $7, $8, $9, $10, $11, $12, FALSE)
+      VALUES ($1, $2, $2, $3, 'PENDIENTE', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, FALSE)
       RETURNING id_pedido;
       `,
       [
@@ -374,11 +384,26 @@ export const createOrderInDb = async (
         data.costoEnvio,
         data.total,
         data.metodoPago,
-        data.comentarios || null
+        data.comentarios || null,
+        promoCodeClean,
+        discountAmount
       ]
     );
 
     const idPedido = orderInsert.rows[0].id_pedido;
+
+    if (promoCodeClean) {
+      await client.query(
+        `
+        UPDATE public.promocion
+        SET
+          usos = usos + 1,
+          ingresos_recuperados = ingresos_recuperados + $2
+        WHERE UPPER(codigo) = UPPER($1);
+        `,
+        [promoCodeClean, data.total]
+      );
+    }
 
     // 4. Insertar detalles
     for (const item of data.items) {
@@ -663,6 +688,34 @@ export const confirmOrderPaymentInDb = async (
           options?.evidenciaNombre || null
         ]
       );
+
+      // Otorgar puntos de fidelización al cliente y bono al padrino si es su primer pedido entregado
+      const idClienteUsuario = currentRes.rows[0].id_usuario_cliente;
+      if (idClienteUsuario) {
+        const earnedPoints = Math.max(1, Math.floor(total / 10));
+        await client.query(
+          `UPDATE public.usuario SET puntos_acumulados = COALESCE(puntos_acumulados, 0) + $2 WHERE id_usuario = $1;`,
+          [idClienteUsuario, earnedPoints]
+        );
+
+        const deliveredCountRes = await client.query<{ cnt: number }>(
+          `SELECT COUNT(*)::int AS cnt FROM public.pedido WHERE id_usuario_cliente = $1 AND estado = 'ENTREGADO';`,
+          [idClienteUsuario]
+        );
+        if ((deliveredCountRes.rows[0]?.cnt ?? 0) === 1) {
+          const refRes = await client.query<{ referido_por_id: number | null }>(
+            `SELECT referido_por_id FROM public.usuario WHERE id_usuario = $1 LIMIT 1;`,
+            [idClienteUsuario]
+          );
+          const referrerId = refRes.rows[0]?.referido_por_id;
+          if (referrerId) {
+            await client.query(
+              `UPDATE public.usuario SET puntos_acumulados = COALESCE(puntos_acumulados, 0) + 10 WHERE id_usuario = $1;`,
+              [referrerId]
+            );
+          }
+        }
+      }
     }
 
     await client.query("COMMIT");

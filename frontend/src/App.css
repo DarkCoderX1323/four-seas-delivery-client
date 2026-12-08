@@ -8930,3 +8930,814 @@ body,
 .order-toast-close:hover {
   background: rgba(255, 255, 255, 0.2);
 }
+
+/* =========================================================================
+   CUPONES EN CARRITO Y CHECKOUT + PUNTOS / REFERIDOS EN PERFIL
+   ========================================================================= */
+.cart-promo-box {
+  margin: 0.65rem 0 0.75rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 12px;
+  border: 1px dashed rgba(203, 52, 54, 0.35);
+  background: #fff9f5;
+}
+
+.cart-promo-form {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.cart-promo-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.45rem 0.65rem;
+  border-radius: 8px;
+  border: 1px solid #e2d6cc;
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  font-weight: 700;
+  background: #ffffff;
+  color: #1f2937;
+}
+
+.cart-promo-form button {
+  padding: 0.45rem 0.8rem;
+  border-radius: 8px;
+  border: none;
+  background: #9f121b;
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cart-promo-form button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.cart-promo-applied {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.cart-promo-code-chip {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #15803d;
+}
+
+.cart-promo-remove,
+.checkout-promo-remove {
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+  border-radius: 7px;
+  padding: 0.25rem 0.55rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cart-promo-msg,
+.checkout-promo-feedback {
+  display: block;
+  margin-top: 0.38rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.cart-promo-msg.is-ok,
+.checkout-promo-feedback.is-ok {
+  color: #15803d;
+}
+
+.cart-promo-msg.is-error,
+.checkout-promo-feedback.is-error {
+  color: #b91c1c;
+}
+
+.cart-summary-discount,
+.checkout-summary-discount {
+  color: #15803d;
+  font-weight: 700;
+}
+
+.checkout-promo-card {
+  margin-bottom: 0.9rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 12px;
+  border: 1px solid #f2e2d4;
+  background: #fffaf5;
+}
+
+.checkout-promo-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+}
+
+.checkout-promo-badge {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #14532d;
+}
+
+.checkout-promo-desc {
+  margin: 0;
+  font-size: 0.79rem;
+  color: #4b5563;
+}
+
+.checkout-promo-inline {
+  display: flex;
+  gap: 0.45rem;
+  margin-top: 0.3rem;
+}
+
+.checkout-promo-inline input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.45rem 0.65rem;
+  border-radius: 8px;
+  border: 1px solid #d1d5db;
+  font-size: 0.84rem;
+  text-transform: uppercase;
+  font-weight: 700;
+}
+
+.checkout-promo-inline button {
+  padding: 0.45rem 0.85rem;
+  border-radius: 8px;
+  border: none;
+  background: #9f121b;
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.workspace-loyalty-pill {
+  margin-top: 0.55rem;
+  padding: 0.6rem 0.7rem;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border: 1px solid #fde68a;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.workspace-loyalty-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+  color: #78350f;
+}
+
+.workspace-referral-code {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #92400e;
+  background: rgba(255, 255, 255, 0.75);
+  padding: 0.12rem 0.42rem;
+  border-radius: 6px;
+}
+
+.workspace-wa-ref-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.36rem 0.55rem;
+  border-radius: 8px;
+  background: #16a34a;
+  color: #ffffff !important;
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.workspace-wa-ref-btn:hover {
+  background: #15803d;
+}
+
+/* =========================================================================
+   MONITOR DE CONECTADOS EN VIVO, EMBUDO Y FRICCIÓN (ADMIN)
+   ========================================================================= */
+.live-funnel-card {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 16px;
+  padding: 1.25rem;
+  margin-bottom: 1.25rem;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+}
+
+.live-funnel-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+
+.live-funnel-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.live-funnel-title-row h4 {
+  margin: 0;
+  font-size: 1.05rem;
+  color: #111827;
+}
+
+.live-pulse-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  letter-spacing: 0.03em;
+}
+
+.live-pulse-badge.is-live {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.live-pulse-badge.is-demo {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.live-funnel-subtitle {
+  margin: 0.3rem 0 0;
+  font-size: 0.84rem;
+  color: #6b7280;
+}
+
+.btn-refresh-funnel {
+  border: 1px solid #d1d5db;
+  background: #f9fafb;
+  color: #1f2937;
+  padding: 0.45rem 0.85rem;
+  border-radius: 10px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-refresh-funnel:hover:not(:disabled) {
+  background: #f3f4f6;
+}
+
+.live-funnel-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.8rem;
+  margin-bottom: 1rem;
+}
+
+.funnel-kpi-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.funnel-kpi-box.highlight-conv {
+  background: linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%);
+  border-color: #fecdd3;
+}
+
+.fk-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #475569;
+}
+
+.fk-value {
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.15;
+}
+
+.funnel-kpi-box small {
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+.funnel-steps-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.8rem;
+  margin-bottom: 1rem;
+}
+
+.funnel-step-card {
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 0.8rem;
+  background: #ffffff;
+}
+
+.funnel-step-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #374151;
+}
+
+.funnel-step-pct {
+  color: #9f121b;
+  font-weight: 800;
+}
+
+.funnel-step-count {
+  display: block;
+  font-size: 1.3rem;
+  font-weight: 800;
+  color: #111827;
+  margin: 0.25rem 0 0.45rem;
+}
+
+.funnel-progress-track {
+  height: 7px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  overflow: hidden;
+  margin-bottom: 0.4rem;
+}
+
+.funnel-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #b91c1c, #f59e0b);
+}
+
+.step-orders .funnel-progress-fill {
+  background: linear-gradient(90deg, #16a34a, #22c55e);
+}
+
+.funnel-step-note {
+  display: block;
+  font-size: 0.74rem;
+  color: #6b7280;
+}
+
+.funnel-detail-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+.funnel-panel-box {
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 0.9rem;
+}
+
+.funnel-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.funnel-panel-head h5 {
+  margin: 0;
+  font-size: 0.92rem;
+  color: #111827;
+}
+
+.funnel-panel-head small {
+  font-size: 0.74rem;
+  color: #6b7280;
+}
+
+.funnel-empty-state {
+  text-align: center;
+  padding: 1.2rem 0.5rem;
+  color: #6b7280;
+  font-size: 0.85rem;
+}
+
+.live-sessions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-height: 270px;
+  overflow-y: auto;
+}
+
+.live-session-item {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 0.55rem 0.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.ls-main strong {
+  display: block;
+  font-size: 0.85rem;
+  color: #111827;
+}
+
+.ls-main small {
+  font-size: 0.74rem;
+  color: #6b7280;
+}
+
+.ls-right {
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.2rem;
+}
+
+.live-stage-pill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.18rem 0.5rem;
+  border-radius: 999px;
+}
+
+.live-stage-pill.stage-carta {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.live-stage-pill.stage-carrito {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.live-stage-pill.stage-checkout {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.live-stage-pill.stage-comprado {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.ls-cart-amount {
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: #374151;
+}
+
+.friction-ok-banner {
+  background: #dcfce7;
+  border: 1px solid #bbf7d0;
+  color: #166534;
+  border-radius: 10px;
+  padding: 0.7rem 0.85rem;
+  font-size: 0.83rem;
+  font-weight: 600;
+  margin-bottom: 0.75rem;
+}
+
+.friction-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-bottom: 0.75rem;
+}
+
+.friction-item {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-left-width: 4px;
+  border-radius: 10px;
+  padding: 0.65rem 0.75rem;
+}
+
+.friction-item.tone-warning {
+  border-left-color: #f59e0b;
+}
+
+.friction-item.tone-danger {
+  border-left-color: #dc2626;
+}
+
+.friction-item.tone-info {
+  border-left-color: #2563eb;
+}
+
+.friction-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.84rem;
+  color: #111827;
+}
+
+.friction-count-badge {
+  background: #111827;
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 0.12rem 0.5rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.friction-hint {
+  margin: 0.3rem 0 0.2rem;
+  font-size: 0.78rem;
+  color: #4b5563;
+}
+
+.friction-last-detail {
+  display: block;
+  font-size: 0.72rem;
+  color: #6b7280;
+}
+
+.retention-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.ret-chip {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 0.5rem 0.65rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.76rem;
+  color: #374151;
+}
+
+.ret-chip strong {
+  font-size: 0.82rem;
+  color: #111827;
+}
+
+.ret-chip-success {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+/* =========================================================================
+   GESTOR DE CAMPAÑAS Y CUPONES (CRM CLIENTES)
+   ========================================================================= */
+.promo-campaigns-section {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 16px;
+  padding: 1.1rem;
+  margin-bottom: 1rem;
+}
+
+.promo-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.85rem;
+}
+
+.promo-sec-head h4 {
+  margin: 0;
+  font-size: 1rem;
+  color: #111827;
+}
+
+.promo-sec-head p {
+  margin: 0.25rem 0 0;
+  font-size: 0.82rem;
+  color: #6b7280;
+}
+
+.btn-new-promo {
+  border: none;
+  background: #9f121b;
+  color: #ffffff;
+  border-radius: 10px;
+  padding: 0.5rem 0.9rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.promo-feedback-banner {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #166534;
+  border-radius: 10px;
+  padding: 0.55rem 0.8rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  margin-bottom: 0.8rem;
+}
+
+.promo-create-form {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 0.9rem;
+  margin-bottom: 0.9rem;
+}
+
+.promo-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.promo-field label {
+  display: block;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #374151;
+  margin-bottom: 0.28rem;
+}
+
+.promo-field input,
+.promo-field select {
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  font-size: 0.84rem;
+  background: #ffffff;
+}
+
+.promo-form-actions {
+  margin-top: 0.8rem;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.btn-save-promo {
+  border: none;
+  background: #15803d;
+  color: #ffffff;
+  border-radius: 9px;
+  padding: 0.5rem 1rem;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.promo-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 0.8rem;
+}
+
+.promo-campaign-card {
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 0.85rem;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.promo-campaign-card.is-paused {
+  opacity: 0.72;
+  background: #f9fafb;
+}
+
+.promo-campaign-card.is-selected-wa {
+  border-color: #16a34a;
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.14);
+}
+
+.promo-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.promo-code-pill {
+  background: #111827;
+  color: #fbbf24;
+  font-weight: 800;
+  font-size: 0.78rem;
+  padding: 0.18rem 0.55rem;
+  border-radius: 7px;
+  letter-spacing: 0.04em;
+}
+
+.promo-status-badge {
+  font-size: 0.73rem;
+  font-weight: 700;
+}
+
+.promo-card-title {
+  font-size: 0.92rem;
+  color: #111827;
+}
+
+.promo-card-meta {
+  font-size: 0.76rem;
+  color: #6b7280;
+}
+
+.promo-card-stats {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #374151;
+  background: #f8fafc;
+  padding: 0.35rem 0.55rem;
+  border-radius: 8px;
+}
+
+.promo-card-actions {
+  display: flex;
+  gap: 0.45rem;
+  margin-top: 0.2rem;
+}
+
+.btn-use-promo-wa {
+  flex: 1;
+  border: none;
+  background: #16a34a;
+  color: #ffffff;
+  border-radius: 8px;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-toggle-promo {
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #374151;
+  border-radius: 8px;
+  padding: 0.4rem 0.65rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.wa-active-coupon-tag {
+  display: inline-block;
+  margin-left: 0.4rem;
+  background: #dcfce7;
+  color: #166534;
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+}
+
+@media (max-width: 1024px) {
+  .live-funnel-kpi-strip,
+  .funnel-steps-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .funnel-detail-split,
+  .promo-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .live-funnel-kpi-strip,
+  .funnel-steps-grid,
+  .retention-summary-strip {
+    grid-template-columns: 1fr;
+  }
+}

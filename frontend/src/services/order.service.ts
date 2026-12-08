@@ -151,6 +151,8 @@ export const createOrderApi = async (payload: {
   total: number;
   metodoPago: string;
   comentarios?: string;
+  codigoPromocion?: string;
+  descuento?: number;
 }): Promise<Order> => {
   const response = await api.post<{ data: BackendOrderRecord }>("/api/orders", payload);
   return mapBackendOrderToFrontend(response.data.data);

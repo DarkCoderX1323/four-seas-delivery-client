@@ -1,6 +1,10 @@
 import React, { useState, useRef, useEffect } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useStore } from "../context/StoreContext";
+import {
+  getSavedPendingReferral,
+  savePendingReferral
+} from "../services/analytics.service";
 
 export const AuthModal: React.FC = () => {
   const {
@@ -29,6 +33,7 @@ export const AuthModal: React.FC = () => {
   const [regDireccion, setRegDireccion] = useState("");
   const [regDistrito, setRegDistrito] = useState("San Isidro");
   const [regPass, setRegPass] = useState("");
+  const [regReferido, setRegReferido] = useState(() => getSavedPendingReferral());
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -104,7 +109,8 @@ export const AuthModal: React.FC = () => {
       telefono: regTelefono,
       direccion: regDireccion,
       distrito: selectedDistrito,
-      password: regPass
+      password: regPass,
+      codigoReferido: regReferido.trim() || undefined
     });
 
     setLoading(false);
@@ -112,6 +118,7 @@ export const AuthModal: React.FC = () => {
       setErrorMsg(res.message || "Error al registrar la cuenta.");
       return;
     }
+    savePendingReferral("");
     handleSuccessClose(res.message || "✅ ¡Registro realizado con éxito!");
   };
 
@@ -348,6 +355,17 @@ export const AuthModal: React.FC = () => {
                   placeholder="••••••••"
                   value={regPass}
                   onChange={(e) => setRegPass(e.target.value)}
+                />
+              </div>
+
+              <div className="input-group">
+                <label htmlFor="reg_ref">Código de invitación / referido (opcional)</label>
+                <input
+                  id="reg_ref"
+                  type="text"
+                  placeholder="Ej. FS-12-JUA (ganas +5 pts de bienvenida)"
+                  value={regReferido}
+                  onChange={(e) => setRegReferido(e.target.value)}
                 />
               </div>
 
