@@ -1,4 +1,3 @@
-import bcrypt from "bcryptjs";
 import pool from "./database";
 
 let schemaPromise: Promise<void> | null = null;
@@ -11,7 +10,7 @@ async function safeQuery(sql: string, label: string): Promise<void> {
   }
 }
 
-async function applySchemaAndSeed(): Promise<void> {
+async function applySchema(): Promise<void> {
   // 1. Asegurar tabla y columnas de usuario (migraciones 001, 003, 004)
   await safeQuery(
     `
@@ -289,7 +288,7 @@ async function applySchemaAndSeed(): Promise<void> {
 
 export const ensureSchemaReady = async (): Promise<void> => {
   if (!schemaPromise) {
-    schemaPromise = applySchemaAndSeed().catch((err) => {
+    schemaPromise = applySchema().catch((err) => {
       schemaPromise = null;
       throw err;
     });
