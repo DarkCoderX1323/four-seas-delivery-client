@@ -14,15 +14,15 @@ const NON_DELIVERY_REASONS = [
 interface RiderDeliveryCardProps {
   order: Order;
   riderName: string;
-  onStartRoute: (orderId: number) => void;
+  onStartRoute: (orderId: number) => Promise<void>;
   onConfirmPaidDelivery: (
     orderId: number,
     options: { nota?: string; evidenciaFoto?: string; evidenciaNombre?: string }
-  ) => void;
+  ) => Promise<void>;
   onReportFailedDelivery: (
     orderId: number,
     data: { motivo: string; detalle: string; evidenciaFoto?: string; evidenciaNombre?: string }
-  ) => void;
+  ) => Promise<void>;
 }
 
 export const RiderDeliveryCard: React.FC<RiderDeliveryCardProps> = ({
@@ -72,29 +72,39 @@ export const RiderDeliveryCard: React.FC<RiderDeliveryCardProps> = ({
     }
   };
 
-  const handleConfirmSubmit = (e: React.FormEvent) => {
+  const handleConfirmSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    onConfirmPaidDelivery(order.idPedido, {
-      nota: confirmNote.trim() || undefined,
-      evidenciaFoto: evidencePhoto,
-      evidenciaNombre: evidenceName
-    });
-    resetForms();
+    setFormError(null);
+    try {
+      await onConfirmPaidDelivery(order.idPedido, {
+        nota: confirmNote.trim() || undefined,
+        evidenciaFoto: evidencePhoto,
+        evidenciaNombre: evidenceName
+      });
+      resetForms();
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : "No se pudo confirmar la entrega y el pago.");
+    }
   };
 
-  const handleFailSubmit = (e: React.FormEvent) => {
+  const handleFailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!failDetail.trim()) {
       setFormError("Por favor escribe una breve explicación de por qué no se realizó la entrega.");
       return;
     }
-    onReportFailedDelivery(order.idPedido, {
-      motivo: failReason,
-      detalle: failDetail.trim(),
-      evidenciaFoto: evidencePhoto,
-      evidenciaNombre: evidenceName
-    });
-    resetForms();
+    setFormError(null);
+    try {
+      await onReportFailedDelivery(order.idPedido, {
+        motivo: failReason,
+        detalle: failDetail.trim(),
+        evidenciaFoto: evidencePhoto,
+        evidenciaNombre: evidenceName
+      });
+      resetForms();
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : "No se pudo registrar la incidencia.");
+    }
   };
 
   return (
