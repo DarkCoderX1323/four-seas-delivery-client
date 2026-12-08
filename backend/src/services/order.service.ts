@@ -15,8 +15,8 @@ import {
 import { AuthenticatedUser } from "../middleware/auth.middleware";
 
 const ROLE_TRANSITIONS: Record<string, string[]> = {
-  ADMINISTRADOR: ["EN_PREPARACION", "LISTO_PARA_ENTREGA", "EN_CAMINO", "CANCELADO"],
-  RECEPCION: ["CANCELADO", "EN_CAMINO"],
+  ADMINISTRADOR: ["EN_PREPARACION", "LISTO_PARA_ENTREGA", "CANCELADO"],
+  RECEPCION: ["CANCELADO"],
   COCINA: ["EN_PREPARACION", "LISTO_PARA_ENTREGA"],
   MOTORIZADO: ["EN_CAMINO"]
 };
