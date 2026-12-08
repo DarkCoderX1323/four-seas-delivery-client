@@ -164,8 +164,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } else {
         throw new Error("Respuesta vacía");
       }
-    } catch {
-      mergeCatalogWithLocalOverrides(MOCK_CATEGORIES, MOCK_PRODUCTS);
+    } catch (error) {
+      console.error("No se pudo cargar el catálogo desde el servidor:", error);
+      // No sustituir datos reales por un catálogo de demostración.
+      setCategories([]);
+      setProducts([]);
       setIsLiveApi(false);
     } finally {
       setLoading(false);
@@ -190,14 +193,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const setClosedReason = (reason: string) => {
     setClosedReasonState(reason);
     localStorage.setItem(STORE_REASON_KEY, reason);
-  };
-
-  const saveStockMap = (updatedProducts: Product[]) => {
-    const stockMap: Record<string, boolean> = {};
-    updatedProducts.forEach((p) => {
-      stockMap[p.idProducto] = p.disponible;
-    });
-    localStorage.setItem(STORE_PRODUCTS_KEY, JSON.stringify(stockMap));
   };
 
   const toggleProductAvailability = async (idProducto: string): Promise<void> => {
