@@ -8,6 +8,7 @@ import productRoutes from "./routes/product.routes";
 import categoryRoutes from "./routes/category.routes";
 import authRoutes from "./routes/auth.routes";
 import orderRoutes from "./routes/order.routes";
+import deliveryZoneRoutes from "./routes/delivery-zone.routes";
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -108,6 +109,7 @@ app.use("/api/categories", categoryRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/orders", orderRoutes);
+app.use("/api/delivery-zones", deliveryZoneRoutes);
 
 // ======================================================
 // SERVER
