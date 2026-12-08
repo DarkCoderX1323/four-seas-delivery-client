@@ -136,6 +136,7 @@ export const confirmDeliveryAndPayment = async (
     idPedido,
     Number(user.idUsuario),
     `${user.nombreCompleto} (${user.rol})`,
+    user.rol,
     options
   );
   return { status: "ok" as const, order: updated };
@@ -200,6 +201,7 @@ export const markOrderNotDelivered = async (
   return await reportFailedDeliveryInDb(
     idPedido,
     Number(user.idUsuario),
+    user.rol,
     {
       motivo: data.motivo.trim(),
       detalle: data.detalle.trim(),
