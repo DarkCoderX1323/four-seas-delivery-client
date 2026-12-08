@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { getStoredAuthToken, isBackendUnavailableError } from "../services/api";
+import { getStoredAuthToken } from "../services/api";
 import {
   assignMotorizadoApi,
   confirmOrderPaymentApi,
@@ -213,13 +213,6 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [isAuthenticated, user, syncOrdersFromApi]);
 
-  const buildOfficialReceipt = (order: Order) =>
-    order.comprobante || {
-      idComprobante: `B001-${String(Math.floor(1000 + Math.random() * 9000))}`,
-      fecha: new Date().toLocaleDateString("es-PE"),
-      montoTotal: order.total
-    };
-
   const replaceOrderInState = (updated: Order) => {
     setOrders((prev) => {
       const exists = prev.some((o) => o.idPedido === updated.idPedido);
@@ -285,101 +278,69 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const confirmClientPaymentAndEmailBoleta = async (
     idPedido: number,
-    usuario: string,
+    _usuario: string,
     emailDestino: string
   ): Promise<{ success: boolean; message: string; comprobanteId?: string }> => {
     const cleanEmail = emailDestino.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(cleanEmail)) {
       return {
         success: false,
-        message: "Ingresa un correo electrónico válido (ej. tu_nombre@gmail.com) para enviar la boleta."
+        message: "Ingresa un correo electrónico válido para continuar."
       };
     }
 
-    const targetOrder = orders.find((o) => o.idPedido === idPedido);
+    const targetOrder = orders.find((order) => order.idPedido === idPedido);
     if (!targetOrder) {
       return { success: false, message: "Pedido no encontrado." };
     }
     if (targetOrder.estado === "CANCELADO" || targetOrder.estado === "NO_ENTREGADO") {
       return {
         success: false,
-        message: "No se puede emitir ni enviar boleta para un pedido cancelado o no entregado."
+        message: "No se puede confirmar el pago de un pedido cancelado o no entregado."
       };
     }
 
-    const token = getStoredAuthToken();
-    const wasAlreadyDelivered = targetOrder.estado === "ENTREGADO" && targetOrder.pagoConfirmado;
-
-    if (token) {
-      try {
-        const updatedOrder = wasAlreadyDelivered
-          ? await sendReceiptEmailApi(idPedido, cleanEmail)
-          : await confirmOrderPaymentApi(idPedido, {
-              nota: "Cliente confirmó recepción del pedido y pago en plataforma.",
-              emailDestino: cleanEmail
-            });
-        replaceOrderInState(updatedOrder);
-        const compId = updatedOrder.comprobante?.idComprobante || "";
-        return {
-          success: true,
-          comprobanteId: compId,
-          message: `✅ Pago confirmado. Boleta ${compId} enviada al correo ${cleanEmail}.`
-        };
-      } catch (error) {
-        if (!isBackendUnavailableError(error)) {
-          return {
-            success: false,
-            message: "No se pudo emitir ni enviar la boleta en el servidor."
-          };
-        }
-      }
+    if (!getStoredAuthToken()) {
+      return {
+        success: false,
+        message: "Debes iniciar sesión para confirmar el pago en el servidor."
+      };
     }
 
-    const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    const officialReceipt = buildOfficialReceipt(targetOrder);
+    try {
+      const wasAlreadyDelivered =
+        targetOrder.estado === "ENTREGADO" && targetOrder.pagoConfirmado;
+      const updatedOrder = wasAlreadyDelivered
+        ? await sendReceiptEmailApi(idPedido, cleanEmail)
+        : await confirmOrderPaymentApi(idPedido, {
+            nota: "Cliente confirmó recepción del pedido y pago en plataforma.",
+            emailDestino: cleanEmail
+          });
 
-    setOrders((prev) =>
-      prev.map((order) => {
-        if (order.idPedido !== idPedido) return order;
-        const receipt = buildOfficialReceipt(order);
-        const reenvios = (order.boletaEmailEnvio?.reenvios || 0) + 1;
+      replaceOrderInState(updatedOrder);
+      const comprobanteId = updatedOrder.comprobante?.idComprobante;
 
+      if (wasAlreadyDelivered) {
         return {
-          ...order,
-          cliente: { ...order.cliente, email: cleanEmail },
-          estado: "ENTREGADO",
-          pagoConfirmado: true,
-          pagoConfirmadoPor: order.pagoConfirmadoPor || usuario,
-          fechaPagoConfirmado: order.fechaPagoConfirmado || nowStr,
-          clienteConfirmadoPago: true,
-          comprobante: receipt,
-          boletaEmailEnvio: {
-            enviada: true,
-            correoDestino: cleanEmail,
-            fechaHora: nowStr,
-            asunto: `Boleta Electrónica ${receipt.idComprobante} - Four Seas`,
-            reenvios
-          },
-          historialEstados: [
-            ...order.historialEstados,
-            {
-              estado: "ENTREGADO",
-              fechaHora: nowStr,
-              usuario,
-              nota: wasAlreadyDelivered
-                ? `Cliente confirmó pago y la Boleta ${receipt.idComprobante} fue enviada al correo ${cleanEmail}.`
-                : `Cliente confirmó entrega y pago; Boleta ${receipt.idComprobante} emitida y enviada al correo ${cleanEmail}.`
-            }
-          ]
+          success: true,
+          comprobanteId,
+          message: "El servidor confirmó el reenvío de la boleta."
         };
-      })
-    );
+      }
 
-    return {
-      success: true,
-      comprobanteId: officialReceipt.idComprobante,
-      message: `✅ Pago confirmado. Boleta ${officialReceipt.idComprobante} enviada al correo ${cleanEmail}.`
-    };
+      return {
+        success: true,
+        comprobanteId,
+        message: "Pago confirmado y comprobante interno registrado. El envío por correo aún no está implementado."
+      };
+    } catch (error) {
+      return {
+        success: false,
+        message: error instanceof Error
+          ? error.message
+          : "No se pudo confirmar el pago en el servidor."
+      };
+    }
   };
 
   const reportFailedDelivery = async (
