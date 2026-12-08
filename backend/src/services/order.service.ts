@@ -24,8 +24,15 @@ const hasRole = (user: AuthenticatedUser, ...roles: string[]) =>
   roles.includes(user.rol.toUpperCase());
 
 export const listOrdersForUser = async (user: AuthenticatedUser) => {
-  if (user.rol.toUpperCase() === "CLIENTE") {
+  const role = user.rol.toUpperCase();
+  if (role === "CLIENTE") {
     return await findOrdersByClientUser(Number(user.idUsuario));
+  }
+  if (role === "MOTORIZADO") {
+    const assignedOrders = await findAllOrders();
+    return assignedOrders.filter(
+      (order) => order.idMotorizado === String(user.idUsuario)
+    );
   }
   return await findAllOrders();
 };
@@ -39,10 +46,11 @@ export const getOrderForUser = async (
     return { status: "not_found" as const };
   }
 
-  if (
-    user.rol.toUpperCase() === "CLIENTE" &&
-    order.idUsuarioCliente !== user.idUsuario
-  ) {
+  const role = user.rol.toUpperCase();
+  if (role === "CLIENTE" && order.idUsuarioCliente !== user.idUsuario) {
+    return { status: "forbidden" as const };
+  }
+  if (role === "MOTORIZADO" && order.idMotorizado !== user.idUsuario) {
     return { status: "forbidden" as const };
   }
 
@@ -81,6 +89,17 @@ export const changeOrderStatus = async (
   const allowed = ROLE_TRANSITIONS[user.rol.toUpperCase()] || [];
   if (!allowed.includes(estadoUpper)) {
     throw new Error("Estado de pedido no permitido para tu rol");
+  }
+
+  // Un motorizado solo puede iniciar la ruta de un pedido asignado a su cuenta.
+  if (user.rol.toUpperCase() === "MOTORIZADO") {
+    const access = await getOrderForUser(idPedido, user);
+    if (access.status !== "ok") {
+      throw new Error("No tienes acceso a este pedido asignado");
+    }
+    if (estadoUpper !== "EN_CAMINO" || access.order.estado !== "LISTO_PARA_ENTREGA") {
+      throw new Error("El motorizado solo puede iniciar la ruta de un pedido listo que tenga asignado");
+    }
   }
 
   return await updateOrderStatusInDb(
