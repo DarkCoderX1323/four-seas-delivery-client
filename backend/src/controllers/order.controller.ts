@@ -131,7 +131,10 @@ export const updateOrderStatusController = async (
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "No se pudo actualizar el pedido";
-    if (message.includes("no permitido")) {
+    if (message.includes("acceso a este pedido asignado")) {
+      return res.status(403).json({ status: "error", message });
+    }
+    if (message.includes("no permitido") || message.includes("solo puede iniciar la ruta")) {
       return res.status(400).json({ status: "error", message });
     }
     console.error("Error updating order status:", error);
