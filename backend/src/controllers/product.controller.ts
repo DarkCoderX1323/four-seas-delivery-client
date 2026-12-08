@@ -63,6 +63,25 @@ export const listProducts = async (
   }
 };
 
+export const listAllProductsForStaff = async (
+  req: AuthenticatedRequest,
+  res: Response
+): Promise<void> => {
+  try {
+    const role = req.authUser?.rol.toUpperCase();
+    if (!role || !["ADMINISTRADOR", "RECEPCION", "COCINA"].includes(role)) {
+      res.status(403).json({ status: "error", message: "No tienes permisos para consultar el inventario" });
+      return;
+    }
+    const products = await getProducts({ includeUnavailable: true });
+    res.setHeader("Cache-Control", "no-store");
+    res.status(200).json({ status: "success", total: products.length, data: products });
+  } catch (error) {
+    console.error("Error listing staff products:", error);
+    res.status(500).json({ status: "error", message: "No se pudo consultar el inventario" });
+  }
+};
+
 export const createProductController = async (
   req: AuthenticatedRequest,
   res: Response
