@@ -802,17 +802,17 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
                                 type="button"
                                 className="btn-audit-receipt"
                                 onClick={() => setSelectedOrderForReceipt(o)}
-                                title="Previsualizar e imprimir Boleta de Venta Electrónica oficial"
+                                title="Previsualizar e imprimir comprobante interno de pago"
                               >
-                                🧾 Boleta
+                                🧾 Comprobante interno
                               </button>
                             ) : o.estado === "NO_ENTREGADO" || o.estado === "CANCELADO" ? (
-                              <span className="receipt-void-tag" title="No se emite boleta por pedido no cobrado">
-                                🚫 Sin boleta
+                              <span className="receipt-void-tag" title="No hay comprobante interno porque no se confirmó el cobro">
+                                🚫 Sin comprobante
                               </span>
                             ) : (
-                              <span className="receipt-pending-tag" title="Se emitirá al confirmar entrega y pago">
-                                ⏳ Por emitir
+                              <span className="receipt-pending-tag" title="Se registrará al confirmar entrega y pago">
+                                ⏳ Por registrar
                               </span>
                             )}
                           </td>
@@ -829,7 +829,7 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
                 Mostrando <strong>{filteredAuditOrders.length}</strong> de <strong>{orders.length}</strong> pedidos registrados
               </span>
               <span className="sunat-legal-tag">
-                ✓ Validado con RUC 20601234567 · SUNAT Facturación Electrónica
+                Comprobantes internos de control · Sin integración tributaria con SUNAT
               </span>
             </div>
           </div>
