@@ -3,7 +3,7 @@ import jwt from "jsonwebtoken";
 import pool from "../config/database";
 
 const getJwtSecret = (): string => {
-  const configuredSecret = process.env.JWT_SECRET;
+  const configuredSecret = process.env.JWT_SECRET?.trim();
   if (configuredSecret) return configuredSecret;
 
   if (process.env.NODE_ENV === "production") {
