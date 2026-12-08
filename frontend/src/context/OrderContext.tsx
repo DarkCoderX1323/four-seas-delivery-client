@@ -381,58 +381,14 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   };
 
-  const reportFailedDelivery = (
+  const reportFailedDelivery = async (
     idPedido: number,
-    usuario: string,
+    _usuario: string,
     data: { motivo: string; detalle: string; evidenciaFoto?: string; evidenciaNombre?: string }
-  ) => {
-    const token = getStoredAuthToken();
-    if (token) {
-      void reportFailedDeliveryApi(idPedido, data)
-        .then(replaceOrderInState)
-        .catch(() => {
-          // Respaldo optimista local
-        });
-    }
-
-    const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    const motivoLimpio = data.motivo.trim();
-    const detalleLimpio = data.detalle.trim();
-    const notaHistorial = detalleLimpio
-      ? `Entrega no realizada (${motivoLimpio}): ${detalleLimpio}. Pago NO recibido (S/ 0.00 en caja, sin boleta).`
-      : `Entrega no realizada (${motivoLimpio}). Pago NO recibido (S/ 0.00 en caja, sin boleta).`;
-
-    setOrders((prev) =>
-      prev.map((order) => {
-        if (order.idPedido !== idPedido) return order;
-
-        return {
-          ...order,
-          estado: "NO_ENTREGADO",
-          pagoConfirmado: false,
-          comprobante: undefined,
-          incidenciaEntrega: {
-            motivo: motivoLimpio,
-            detalle: detalleLimpio,
-            evidenciaFoto: data.evidenciaFoto,
-            evidenciaNombre: data.evidenciaNombre,
-            fechaHora: nowStr,
-            reportadoPor: usuario
-          },
-          historialEstados: [
-            ...order.historialEstados,
-            {
-              estado: "NO_ENTREGADO",
-              fechaHora: nowStr,
-              usuario,
-              nota: notaHistorial,
-              evidenciaFoto: data.evidenciaFoto,
-              evidenciaNombre: data.evidenciaNombre
-            }
-          ]
-        };
-      })
-    );
+  ): Promise<void> => {
+    if (!getStoredAuthToken()) throw new Error("Debes iniciar sesión para reportar una incidencia.");
+    const updated = await reportFailedDeliveryApi(idPedido, data);
+    replaceOrderInState(updated);
   };
 
   const assignMotorizado = (idPedido: number, motorizadoNombre: string, usuario: string) => {
