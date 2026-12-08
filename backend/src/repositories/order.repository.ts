@@ -555,6 +555,7 @@ export const confirmOrderPaymentInDb = async (
   idPedido: number,
   idUsuarioActor: number,
   actorName: string,
+  actorRole: string,
   options?: {
     nota?: string;
     evidenciaFoto?: string;
@@ -569,10 +570,9 @@ export const confirmOrderPaymentInDb = async (
     const currentRes = await client.query<{
       estado: string;
       total: string;
-      email_cliente: string | null;
-      id_usuario_cliente: number | null;
+      id_motorizado: number | null;
     }>(
-      `SELECT estado, total, email_cliente, id_usuario_cliente FROM public.pedido WHERE id_pedido = $1 FOR UPDATE;`,
+      `SELECT estado, total, id_motorizado FROM public.pedido WHERE id_pedido = $1 FOR UPDATE;`
       [idPedido]
     );
 
@@ -583,6 +583,15 @@ export const confirmOrderPaymentInDb = async (
 
     const estadoAnterior = currentRes.rows[0].estado;
     const total = Number(currentRes.rows[0].total);
+    if (estadoAnterior !== "EN_CAMINO") {
+      throw new Error("Solo se puede confirmar la entrega de un pedido en camino");
+    }
+    if (
+      actorRole.toUpperCase() === "MOTORIZADO" &&
+      Number(currentRes.rows[0].id_motorizado) !== idUsuarioActor
+    ) {
+      throw new Error("El pedido no está asignado a este motorizado");
+    }
 
     await client.query(
       `
@@ -679,6 +688,7 @@ export const dispatchReceiptEmailInDb = async (
 export const reportFailedDeliveryInDb = async (
   idPedido: number,
   idUsuarioActor: number,
+  actorRole: string,
   data: {
     motivo: string;
     detalle: string;
@@ -701,6 +711,18 @@ export const reportFailedDeliveryInDb = async (
     }
 
     const estadoAnterior = currentRes.rows[0].estado;
+    if (estadoAnterior !== "EN_CAMINO") {
+      throw new Error("Solo se puede reportar una incidencia de un pedido en camino");
+    }
+    if (actorRole.toUpperCase() === "MOTORIZADO") {
+      const assignment = await client.query<{ id_motorizado: number | null }>(
+        `SELECT id_motorizado FROM public.pedido WHERE id_pedido = $1;`,
+        [idPedido]
+      );
+      if (Number(assignment.rows[0]?.id_motorizado) !== idUsuarioActor) {
+        throw new Error("El pedido no está asignado a este motorizado");
+      }
+    }
 
     await client.query(
       `
