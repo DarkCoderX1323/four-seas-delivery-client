@@ -280,6 +280,17 @@ async function applySchema(): Promise<void> {
     "historial.chk_anterior"
   );
 
+  // 7. Metadatos de zonas administrados desde el panel.
+  // Se agregan columnas sin eliminar ni alterar los registros existentes.
+  await safeQuery(
+    `
+    ALTER TABLE public.zona_delivery
+      ADD COLUMN IF NOT EXISTS tiempo_estimado VARCHAR(40) NOT NULL DEFAULT '35 - 50 min',
+      ADD COLUMN IF NOT EXISTS pedido_minimo NUMERIC(10,2) NOT NULL DEFAULT 0;
+    `,
+    "zona_delivery.columns"
+  );
+
   // 7. No crear ni restablecer cuentas con credenciales predeterminadas.
   // Las cuentas del personal se gestionan desde el panel administrativo.
   // Se conservan intactos todos los usuarios existentes.
