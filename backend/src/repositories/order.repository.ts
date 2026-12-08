@@ -583,15 +583,9 @@ export const confirmOrderPaymentInDb = async (
 
     const estadoAnterior = currentRes.rows[0].estado;
     const total = Number(currentRes.rows[0].total);
-    let targetEmail = options?.emailDestino?.trim() || currentRes.rows[0].email_cliente || null;
+    const targetEmail = options?.emailDestino?.trim() || currentRes.rows[0].email_cliente || null;
 
-    if (!targetEmail && currentRes.rows[0].id_usuario_cliente) {
-      const userEmailRes = await client.query<{ email: string | null }>(
-        `SELECT email FROM public.usuario WHERE id_usuario = $1 LIMIT 1;`,
-        [currentRes.rows[0].id_usuario_cliente]
-      );
-      targetEmail = userEmailRes.rows[0]?.email || null;
-    }
+
 
     await client.query(
       `
@@ -601,7 +595,6 @@ export const confirmOrderPaymentInDb = async (
         pago_confirmado = TRUE,
         pago_confirmado_por = $2,
         fecha_pago_confirmado = CURRENT_TIMESTAMP,
-        email_cliente = COALESCE($5, email_cliente),
         evidencia_foto = COALESCE($3, evidencia_foto),
         evidencia_nombre = COALESCE($4, evidencia_nombre)
       WHERE id_pedido = $1;
@@ -610,8 +603,7 @@ export const confirmOrderPaymentInDb = async (
         idPedido,
         actorName,
         options?.evidenciaFoto || null,
-        options?.evidenciaNombre || null,
-        targetEmail
+        options?.evidenciaNombre || null
       ]
     );
 
@@ -633,22 +625,17 @@ export const confirmOrderPaymentInDb = async (
         $3,
         $4,
         $5,
-        CASE WHEN $4 THEN CURRENT_TIMESTAMP ELSE NULL END,
-        CASE WHEN $4 THEN 1 ELSE 0 END
+        NULL,
+        0
       )
       ON CONFLICT (id_pedido) DO UPDATE SET
-        enviado_correo = CASE WHEN $4 THEN TRUE ELSE public.comprobante.enviado_correo END,
-        correo_destino = COALESCE($5, public.comprobante.correo_destino),
-        fecha_envio_correo = CASE WHEN $4 THEN CURRENT_TIMESTAMP ELSE public.comprobante.fecha_envio_correo END,
-        reenvios_correo = CASE WHEN $4 THEN public.comprobante.reenvios_correo + 1 ELSE public.comprobante.reenvios_correo END;
+        monto_total = EXCLUDED.monto_total;
       `,
-      [idPedido, serieNumero, total, Boolean(targetEmail), targetEmail]
+      [idPedido, serieNumero, total, false, null]
     );
 
     if (estadoAnterior !== "ENTREGADO") {
-      const defaultNote = targetEmail
-        ? `Entrega y pago confirmados (${serieNumero}) y boleta enviada a ${targetEmail}`
-        : `Entrega y pago confirmados (${serieNumero})`;
+      const defaultNote = `Entrega y pago confirmados (${serieNumero}). Comprobante interno registrado; correo no enviado.`;
       await client.query(
         `
         INSERT INTO public.pedido_estado_historial (
@@ -684,15 +671,12 @@ export const confirmOrderPaymentInDb = async (
 };
 
 export const dispatchReceiptEmailInDb = async (
-  idPedido: number,
-  idUsuarioActor: number,
-  actorName: string,
-  emailDestino: string
+  _idPedido: number,
+  _idUsuarioActor: number,
+  _actorName: string,
+  _emailDestino: string
 ): Promise<OrderRecord | null> => {
-  return await confirmOrderPaymentInDb(idPedido, idUsuarioActor, actorName, {
-    nota: `Boleta enviada al correo ${emailDestino}`,
-    emailDestino
-  });
+  throw new Error("El envío de correos no está configurado en este sistema.");
 };
 
 export const reportFailedDeliveryInDb = async (
