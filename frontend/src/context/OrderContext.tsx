@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { getStoredAuthToken, isBackendUnavailableError } from "../services/api";
 import {
+  assignMotorizadoApi,
   confirmOrderPaymentApi,
   createOrderApi,
   getOrdersApi,
@@ -156,7 +157,7 @@ interface OrderContextType {
     usuario: string,
     data: { motivo: string; detalle: string; evidenciaFoto?: string; evidenciaNombre?: string }
   ) => Promise<void>;
-  assignMotorizado: (idPedido: number, motorizadoNombre: string, usuario: string) => void;
+  assignMotorizado: (idPedido: number, idMotorizado: string) => Promise<void>;
   getOrderById: (idPedido: number) => Order | undefined;
   activeOrderId: number | null;
   setActiveOrderId: (id: number | null) => void;
@@ -391,28 +392,13 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     replaceOrderInState(updated);
   };
 
-  const assignMotorizado = (idPedido: number, motorizadoNombre: string, usuario: string) => {
-    const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-
-    setOrders((prev) =>
-      prev.map((order) => {
-        if (order.idPedido !== idPedido) return order;
-
-        return {
-          ...order,
-          motorizadoAsignado: motorizadoNombre,
-          historialEstados: [
-            ...order.historialEstados,
-            {
-              estado: order.estado,
-              fechaHora: nowStr,
-              usuario,
-              nota: `Motorizado asignado manualmente: ${motorizadoNombre}`
-            }
-          ]
-        };
-      })
-    );
+  const assignMotorizado = async (
+    idPedido: number,
+    idMotorizado: string
+  ): Promise<void> => {
+    if (!getStoredAuthToken()) throw new Error("Debes iniciar sesión para asignar un motorizado.");
+    const updated = await assignMotorizadoApi(idPedido, idMotorizado);
+    replaceOrderInState(updated);
   };
 
   const getOrderById = (idPedido: number): Order | undefined => {
