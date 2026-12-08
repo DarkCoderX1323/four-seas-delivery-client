@@ -177,7 +177,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     void refreshDeliveryZones().catch((error) => {
       console.error("No se pudieron cargar las zonas de delivery:", error);
     });
-  }, []);
+  }, [user?.id, user?.rol]);
 
   const toggleStoreOpen = (forceState?: boolean) => {
     setIsStoreOpen((prev) => {
