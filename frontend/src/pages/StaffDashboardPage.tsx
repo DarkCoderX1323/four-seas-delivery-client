@@ -1070,8 +1070,8 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
                     key={order.idPedido}
                     order={order}
                     riderName={riderName}
-                    onStartRoute={(id) => {
-                      updateOrderStatus(
+                    onStartRoute={async (id) => {
+                      await updateOrderStatus(
                         id,
                         "EN_CAMINO",
                         riderName,
@@ -1079,12 +1079,12 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
                       );
                       triggerFeedback(`🚀 Pedido #${id} puesto en ruta por ${riderName}`);
                     }}
-                    onConfirmPaidDelivery={(id, options) => {
-                      confirmOrderDeliveryAndPayment(id, riderName, options);
+                    onConfirmPaidDelivery={async (id, options) => {
+                      await confirmOrderDeliveryAndPayment(id, riderName, options);
                       triggerFeedback(`✅ Pedido #${id} entregado y pago confirmado en sistema`);
                     }}
-                    onReportFailedDelivery={(id, data) => {
-                      reportFailedDelivery(id, riderName, data);
+                    onReportFailedDelivery={async (id, data) => {
+                      await reportFailedDelivery(id, riderName, data);
                       triggerFeedback(`⚠️ Pedido #${id} reportado como NO ENTREGADO (sin cobro en caja)`);
                     }}
                   />
