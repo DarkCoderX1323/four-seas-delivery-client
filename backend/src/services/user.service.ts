@@ -66,12 +66,23 @@ export const registerUser = async (data: RegisterUserData) => {
   const passwordHash = await bcrypt.hash(data.password, 10);
 
   // Guardar usuario en PostgreSQL
-  const newUser = await createUser({
-    nombreUsuario,
-    nombreCompleto,
-    rol,
-    passwordHash
-  });
-
-  return newUser;
+  try {
+    return await createUser({
+      nombreUsuario,
+      nombreCompleto,
+      rol,
+      passwordHash
+    });
+  } catch (error) {
+    // La comprobación previa mejora el mensaje, pero el índice UNIQUE de
+    // PostgreSQL es quien resuelve de forma segura las altas concurrentes.
+    const databaseError = error as { code?: string; constraint?: string };
+    if (
+      databaseError.code === "23505" &&
+      databaseError.constraint === "idx_usuario_nombre_usuario_unique"
+    ) {
+      throw new Error("El nombre de usuario ya está registrado");
+    }
+    throw error;
+  }
 };
