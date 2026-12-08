@@ -11,12 +11,15 @@ import {
 } from "../repositories/order.repository";
 import { AuthenticatedUser } from "../middleware/auth.middleware";
 
-const ALLOWED_TRANSITIONS = [
-  "EN_PREPARACION",
-  "LISTO_PARA_ENTREGA",
-  "EN_CAMINO",
-  "CANCELADO"
-];
+const ROLE_TRANSITIONS: Record<string, string[]> = {
+  ADMINISTRADOR: ["EN_PREPARACION", "LISTO_PARA_ENTREGA", "EN_CAMINO", "CANCELADO"],
+  RECEPCION: ["CANCELADO"],
+  COCINA: ["EN_PREPARACION", "LISTO_PARA_ENTREGA"],
+  MOTORIZADO: ["EN_CAMINO"]
+};
+
+const hasRole = (user: AuthenticatedUser, ...roles: string[]) =>
+  roles.includes(user.rol.toUpperCase());
 
 export const listOrdersForUser = async (user: AuthenticatedUser) => {
   if (user.rol.toUpperCase() === "CLIENTE") {
@@ -73,8 +76,9 @@ export const changeOrderStatus = async (
   nota?: string
 ) => {
   const estadoUpper = nuevoEstado.toUpperCase();
-  if (!ALLOWED_TRANSITIONS.includes(estadoUpper)) {
-    throw new Error("Estado de pedido no permitido en esta operación");
+  const allowed = ROLE_TRANSITIONS[user.rol.toUpperCase()] || [];
+  if (!allowed.includes(estadoUpper)) {
+    throw new Error("Estado de pedido no permitido para tu rol");
   }
 
   return await updateOrderStatusInDb(
@@ -95,9 +99,16 @@ export const confirmDeliveryAndPayment = async (
     emailDestino?: string;
   }
 ) => {
+  if (!hasRole(user, "MOTORIZADO", "ADMINISTRADOR")) {
+    return { status: "forbidden" as const };
+  }
+
   const access = await getOrderForUser(idPedido, user);
   if (access.status !== "ok") {
     return access;
+  }
+  if (access.order.estado !== "EN_CAMINO") {
+    throw new Error("Solo se puede confirmar la entrega de un pedido en camino");
   }
 
   const updated = await confirmOrderPaymentInDb(
@@ -124,8 +135,11 @@ export const confirmAndSendReceiptEmail = async (
     return access;
   }
 
-  if (access.order.estado === "CANCELADO" || access.order.estado === "NO_ENTREGADO") {
-    throw new Error("No se puede emitir ni enviar boleta de un pedido cancelado o no entregado");
+  if (!hasRole(user, "CLIENTE", "RECEPCION", "ADMINISTRADOR")) {
+    return { status: "forbidden" as const };
+  }
+  if (access.order.estado !== "ENTREGADO" || !access.order.pagoConfirmado) {
+    throw new Error("La boleta solo puede enviarse después de confirmar la entrega y el pago");
   }
 
   const updated = await dispatchReceiptEmailInDb(
@@ -148,6 +162,16 @@ export const markOrderNotDelivered = async (
     evidenciaNombre?: string;
   }
 ) => {
+  if (!hasRole(user, "MOTORIZADO", "ADMINISTRADOR")) {
+    return null;
+  }
+  const access = await getOrderForUser(idPedido, user);
+  if (access.status !== "ok") {
+    return null;
+  }
+  if (access.order.estado !== "EN_CAMINO") {
+    throw new Error("Solo se puede reportar una incidencia de un pedido en camino");
+  }
   if (!data.motivo?.trim() || !data.detalle?.trim()) {
     throw new Error("Debes indicar el motivo y el detalle de la no entrega");
   }
