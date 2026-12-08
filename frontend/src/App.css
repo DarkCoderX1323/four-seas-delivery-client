@@ -8092,11 +8092,13 @@ body,
   z-index: 30;
   background: #ffffff;
   border-bottom: 1px solid #e2e8f0;
-  padding: 0.85rem 1.75rem;
+  padding: 0.8rem 1.5rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  flex-wrap: wrap;
+  row-gap: 0.55rem;
+  column-gap: 1rem;
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
 }
 
@@ -8104,7 +8106,8 @@ body,
   display: flex;
   align-items: center;
   gap: 0.85rem;
-  min-width: 0;
+  flex: 1 1 200px;
+  min-width: 180px;
 }
 
 .admin-mobile-menu-btn {
@@ -8149,8 +8152,10 @@ body,
 .admin-topbar-right {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
-  flex-shrink: 0;
+  justify-content: flex-end;
+  gap: 0.55rem;
+  flex: 0 1 auto;
+  max-width: 100%;
   flex-wrap: wrap;
 }
 
@@ -8158,11 +8163,12 @@ body,
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  padding: 0.36rem 0.75rem;
+  padding: 0.36rem 0.72rem;
   border-radius: 999px;
   border: 1px solid #cbd5e1;
   background: #f8fafc;
-  min-width: 210px;
+  width: 185px;
+  min-width: 140px;
 }
 
 .workspace-topbar-search input {
@@ -8178,7 +8184,7 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  max-width: 190px;
+  max-width: 150px;
   padding: 0.38rem 0.72rem;
   border-radius: 999px;
   border: 1px solid #e2e8f0;
@@ -8402,6 +8408,20 @@ body,
   font-weight: 700;
   padding: 0.1rem 0.45rem;
   border-radius: 999px;
+}
+
+@media (max-width: 1380px) {
+  .admin-topbar-titles p {
+    display: none;
+  }
+
+  .workspace-topbar-search {
+    width: 160px;
+  }
+
+  .workspace-address-pill {
+    max-width: 125px;
+  }
 }
 
 @media (max-width: 1024px) {
