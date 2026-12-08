@@ -8,6 +8,7 @@ import {
   listOrdersForUser,
   listMotorizados,
   assignOrderMotorizado,
+  dispatchOrder,
   markOrderNotDelivered,
   placeOrderForUser
 } from "../services/order.service";
@@ -302,6 +303,38 @@ export const listMotorizadosController = async (
     if (message.includes("permisos")) return res.status(403).json({ status: "error", message });
     console.error("Error listing motorizados:", error);
     return res.status(500).json({ status: "error", message: "No se pudo consultar la flota" });
+  }
+};
+
+export const dispatchOrderController = async (
+  req: AuthenticatedRequest,
+  res: Response
+) => {
+  try {
+    if (!req.authUser) return res.status(401).json({ status: "error", message: "No autenticado" });
+    const idPedido = Number(req.params.id);
+    const idMotorizado = Number(req.body?.idMotorizado);
+    const nota = typeof req.body?.nota === "string" ? req.body.nota : undefined;
+
+    if (!Number.isSafeInteger(idPedido) || idPedido <= 0 || !Number.isSafeInteger(idMotorizado) || idMotorizado <= 0) {
+      return res.status(400).json({ status: "error", message: "Identificador de pedido o motorizado inválido" });
+    }
+
+    const result = await dispatchOrder(idPedido, idMotorizado, req.authUser, nota);
+    if (result.status === "forbidden") {
+      return res.status(403).json({ status: "error", message: "No tienes permisos para despachar pedidos" });
+    }
+    if (result.status === "not_found") {
+      return res.status(404).json({ status: "error", message: "Pedido no encontrado" });
+    }
+    return res.status(200).json({ status: "success", data: result.order });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "No se pudo despachar el pedido";
+    if (message.includes("Solo se puede despachar") || message.includes("motorizado no existe")) {
+      return res.status(400).json({ status: "error", message });
+    }
+    console.error("Error dispatching order:", error);
+    return res.status(500).json({ status: "error", message: "No se pudo despachar el pedido" });
   }
 };
 
