@@ -502,6 +502,14 @@ export const updateOrderStatusInDb = async (
     }
 
     const estadoAnterior = currentRes.rows[0].estado;
+    const allowedNextStates: Record<string, string[]> = {
+      PENDIENTE: ["EN_PREPARACION", "CANCELADO"],
+      EN_PREPARACION: ["LISTO_PARA_ENTREGA", "CANCELADO"],
+      LISTO_PARA_ENTREGA: ["EN_CAMINO", "CANCELADO"]
+    };
+    if (!(allowedNextStates[estadoAnterior] || []).includes(nuevoEstado)) {
+      throw new Error(`Transición de estado no permitida: ${estadoAnterior} -> ${nuevoEstado}`);
+    }
 
     if (nuevoEstado === "CANCELADO") {
       await client.query(
