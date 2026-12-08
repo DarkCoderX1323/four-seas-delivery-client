@@ -38,8 +38,8 @@ export const listProducts = async (
       categoryId = Number(rawCategoryId);
     }
 
-    const includeUnavailable = req.query.includeUnavailable === "true";
-    const cacheKey = `catalog:products:${categoryId ?? "all"}:${includeUnavailable ? "all" : "avail"}`;
+    const includeUnavailable = false;
+    const cacheKey = `catalog:products:${categoryId ?? "all"}:avail`;
     const cached = getCachedValue<Awaited<ReturnType<typeof getProducts>>>(cacheKey);
     const products =
       cached ?? (await getProducts({ categoryId, includeUnavailable }));
