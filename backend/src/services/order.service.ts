@@ -219,6 +219,26 @@ export const listMotorizados = async (user: AuthenticatedUser) => {
   return findActiveMotorizados();
 };
 
+export const dispatchOrder = async (
+  idPedido: number,
+  idMotorizado: number,
+  user: AuthenticatedUser,
+  nota?: string
+) => {
+  if (!hasRole(user, "ADMINISTRADOR", "RECEPCION")) {
+    return { status: "forbidden" as const };
+  }
+  const updated = await dispatchOrderInDb(
+    idPedido,
+    idMotorizado,
+    Number(user.idUsuario),
+    nota
+  );
+  return updated
+    ? { status: "ok" as const, order: updated }
+    : { status: "not_found" as const };
+};
+
 export const assignOrderMotorizado = async (
   idPedido: number,
   idMotorizado: number,
