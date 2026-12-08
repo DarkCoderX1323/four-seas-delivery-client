@@ -892,13 +892,16 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
                         className="btn-action-primary"
                         onClick={() => {
                           const agentName = `${user.nombreCompleto} (Recepción)`;
-                          updateOrderStatus(
+                          void updateOrderStatus(
                             order.idPedido,
                             "EN_PREPARACION",
                             agentName,
                             "Recepción confirmó el pedido y envió la comanda a la estación de wok"
-                          );
+                          ).then(() => {
                           triggerFeedback(`✓ Pedido #${order.idPedido} enviado a Cocina por ${agentName}`);
+                          }).catch((error) => {
+                          triggerFeedback(error instanceof Error ? `❌ ${error.message}` : "❌ No se pudo enviar el pedido a cocina.");
+                          });
                         }}
                       >
                         🔥 Confirmar y Enviar a Cocina
@@ -907,13 +910,16 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
                         className="btn-action-danger"
                         onClick={() => {
                           const agentName = `${user.nombreCompleto} (Recepción)`;
-                          updateOrderStatus(
+                          void updateOrderStatus(
                             order.idPedido,
                             "CANCELADO",
                             agentName,
                             "Pedido cancelado por recepción"
-                          );
+                          ).then(() => {
                           triggerFeedback(`✕ Pedido #${order.idPedido} cancelado`);
+                          }).catch((error) => {
+                          triggerFeedback(error instanceof Error ? `❌ ${error.message}` : "❌ No se pudo cancelar el pedido.");
+                          });
                         }}
                       >
                         Cancelar
@@ -1025,13 +1031,16 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
                     className="btn-kds-finish"
                     onClick={() => {
                       const chefName = `${user.nombreCompleto} (Cocina)`;
-                      updateOrderStatus(
+                      void updateOrderStatus(
                         order.idPedido,
                         "LISTO_PARA_ENTREGA",
                         chefName,
                         "Platos salteados al wok y empaquetados en estación de salida"
-                      );
+                      ).then(() => {
                       triggerFeedback(`🥡 Pedido #${order.idPedido} marcado como LISTO por ${chefName}`);
+                      }).catch((error) => {
+                      triggerFeedback(error instanceof Error ? `❌ ${error.message}` : "❌ No se pudo actualizar el pedido.");
+                      });
                     }}
                   >
                     🥡 ¡Terminado y Listo para Despacho!
