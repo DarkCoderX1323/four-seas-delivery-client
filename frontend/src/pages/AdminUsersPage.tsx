@@ -54,7 +54,41 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
   };
 
   useEffect(() => {
-    fetchUsers();
+    let isMounted = true;
+
+    const loadInitialUsers = async () => {
+      try {
+        const data = await getUsers();
+
+        if (!Array.isArray(data)) {
+          throw new Error("Formato inválido");
+        }
+
+        if (isMounted) {
+          setUsers(data.filter((u) => u.rol !== "CLIENTE"));
+          setIsLiveApi(true);
+        }
+      } catch {
+        if (isMounted) {
+          // Si el backend no tiene conexión a PostgreSQL, usamos usuarios demo
+          setUsers(MOCK_USERS);
+          setIsLiveApi(false);
+          setDbNotice(
+            "El backend en Node.js está activo pero no puede comunicarse con PostgreSQL (revisa tu archivo backend/.env o el servicio de base de datos). Mostrando personal en modo demostración local."
+          );
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    void loadInitialUsers();
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const handleCreateUser = async (e: React.FormEvent) => {
