@@ -150,8 +150,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setProducts(baseProds);
   };
 
-  const refreshCatalog = async () => {
-    setLoading(true);
+  const loadCatalog = async (showLoading: boolean) => {
+    if (showLoading) setLoading(true);
     try {
       const [catsData, prodsData] = await Promise.all([
         getCategories(),
@@ -175,8 +175,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  const refreshCatalog = () => loadCatalog(true);
+
   useEffect(() => {
-    void refreshCatalog();
+    void loadCatalog(false);
     void refreshDeliveryZones().catch((error) => {
       console.error("No se pudieron cargar las zonas de delivery:", error);
     });
