@@ -85,7 +85,7 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
   }
 
   const comprobanteId = order.comprobante?.idComprobante || `B001-${String(order.idPedido).padStart(6, "0")}`;
-  const fechaEmision = order.comprobante?.fecha || new Date().toLocaleDateString("es-PE");
+  const fechaEmision = order.comprobante?.fecha || order.fechaHora.split(" ")[0];
   const totalEnLetras = numberToSpanishWords(order.total);
 
   const handlePrint = () => {
