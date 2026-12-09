@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import type { Product } from "../services/product.service";
 import { useCart } from "../context/CartContext";
 import { useStore } from "../context/StoreContext";
@@ -16,26 +16,63 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
 
   // Gestión inteligente de formatos de imagen (.webp -> .jpg -> .png -> .jpeg -> fallback emoji)
   const candidates = getCandidateImageUrls(product.nombre, product.imagen);
-  const [candidateIndex, setCandidateIndex] = useState(0);
-  const [imgLoaded, setImgLoaded] = useState(false);
-  const [allFormatsFailed, setAllFormatsFailed] = useState(false);
+  const productKey = JSON.stringify([product.nombre, product.imagen]);
 
-  useEffect(() => {
-    setCandidateIndex(0);
-    setImgLoaded(false);
-    setAllFormatsFailed(false);
-  }, [product.nombre, product.imagen]);
+  const [imageState, setImageState] = useState<{
+    productKey: string;
+    candidateIndex: number;
+    imgLoaded: boolean;
+    allFormatsFailed: boolean;
+  }>({
+    productKey,
+    candidateIndex: 0,
+    imgLoaded: false,
+    allFormatsFailed: false
+  });
+
+  // Al cambiar de producto, se utiliza el estado inicial de sus imágenes sin un efecto de sincronización.
+  const currentImageState =
+    imageState.productKey === productKey
+      ? imageState
+      : {
+          productKey,
+          candidateIndex: 0,
+          imgLoaded: false,
+          allFormatsFailed: false
+        };
+
+  const { candidateIndex, imgLoaded, allFormatsFailed } = currentImageState;
 
   const handleImageError = () => {
-    if (candidateIndex + 1 < candidates.length) {
-      setCandidateIndex((prev) => prev + 1);
-    } else {
-      setAllFormatsFailed(true);
-    }
+    setImageState((prev) => {
+      const currentIndex =
+        prev.productKey === productKey ? prev.candidateIndex : 0;
+
+      if (currentIndex + 1 < candidates.length) {
+        return {
+          productKey,
+          candidateIndex: currentIndex + 1,
+          imgLoaded: false,
+          allFormatsFailed: false
+        };
+      }
+
+      return {
+        productKey,
+        candidateIndex: currentIndex,
+        imgLoaded: false,
+        allFormatsFailed: true
+      };
+    });
   };
 
   const handleImageLoad = () => {
-    setImgLoaded(true);
+    setImageState({
+      productKey,
+      candidateIndex,
+      imgLoaded: true,
+      allFormatsFailed: false
+    });
   };
 
   const priceFormatted = Number(product.precio).toFixed(2);
