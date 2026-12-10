@@ -25,6 +25,7 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
     updateOrderStatus,
     confirmOrderDeliveryAndPayment,
     reportFailedDelivery,
+    assignMotorizado,
     dispatchOrder
   } = useOrders();
   const { user, isAuthenticated, setIsAuthModalOpen, setAuthModalTab } = useAuth();
@@ -53,6 +54,7 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
 
   const [motorizados, setMotorizados] = useState<MotorizadoOption[]>([]);
   const [selectedMotorizado, setSelectedMotorizado] = useState("");
+  const [motorizadosError, setMotorizadosError] = useState<string | null>(null);
   const [isAssigningOrder, setIsAssigningOrder] = useState<number | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
@@ -88,12 +90,21 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
 
   useEffect(() => {
     if (!isAuthenticated || !user || !["ADMINISTRADOR", "RECEPCION"].includes(user.rol)) return;
+    setMotorizadosError(null);
     void getMotorizadosApi().then((items) => {
       setMotorizados(items);
-      setSelectedMotorizado((current) => current || items[0]?.idUsuario || "");
+      setSelectedMotorizado((current) =>
+        items.some((item) => item.idUsuario === current)
+          ? current
+          : items[0]?.idUsuario || ""
+      );
+      if (items.length === 0) {
+        setMotorizadosError("No hay cuentas de motorizado activas. Verifica su rol y estado en Administración > Personal.");
+      }
     }).catch((error) => {
       console.error("No se pudo cargar la flota de motorizados:", error);
       setMotorizados([]);
+      setMotorizadosError("No se pudo consultar la flota. Comprueba la conexión y vuelve a intentarlo.");
     });
   }, [isAuthenticated, user?.id, user?.rol]);
 
@@ -930,6 +941,14 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
                   {order.estado === "LISTO_PARA_ENTREGA" && (
                     <div className="dispatch-action-box">
                       <label>🥡 ¡Cocina ya preparó este pedido! Asigna el motorizado para salida:</label>
+                      {order.idMotorizado && (
+                        <p className="text-muted">
+                          Motorizado asignado: <strong>{order.motorizadoAsignado || `Usuario #${order.idMotorizado}`}</strong>
+                        </p>
+                      )}
+                      {motorizadosError && (
+                        <p className="text-muted" role="status">{motorizadosError}</p>
+                      )}
                       <div className="assign-row">
                         <select
                           value={selectedMotorizado}
@@ -943,7 +962,7 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
                           ))}
                         </select>
                         <button
-                          className="btn-action-primary"
+                          className="btn-action-secondary"
                           disabled={!selectedMotorizado || isAssigningOrder === order.idPedido}
                           onClick={() => {
                             const rider = motorizados.find((item) => item.idUsuario === selectedMotorizado);
@@ -952,23 +971,34 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
                               return;
                             }
                             setIsAssigningOrder(order.idPedido);
-                            void (async () => {
-                              try {
-                                await dispatchOrder(
-                                  order.idPedido,
-                                  selectedMotorizado,
-                                  `Despachado con ${rider.nombreCompleto}`
-                                );
-                                triggerFeedback(`🛵 Pedido #${order.idPedido} despachado con ${rider.nombreCompleto}`);
-                              } catch (error) {
-                                triggerFeedback(error instanceof Error ? `❌ ${error.message}` : "❌ No se pudo despachar el pedido.");
-                              } finally {
-                                setIsAssigningOrder(null);
-                              }
-                            })();
+                            void assignMotorizado(order.idPedido, selectedMotorizado)
+                              .then(() => triggerFeedback(`✓ ${rider.nombreCompleto} asignado al pedido #${order.idPedido}`))
+                              .catch((error) => triggerFeedback(error instanceof Error ? `❌ ${error.message}` : "❌ No se pudo asignar el motorizado."))
+                              .finally(() => setIsAssigningOrder(null));
                           }}
                         >
-                          🛵 Despachar
+                          {isAssigningOrder === order.idPedido ? "Guardando..." : "Asignar motorizado"}
+                        </button>
+                        <button
+                          className="btn-action-primary"
+                          disabled={!order.idMotorizado || isAssigningOrder === order.idPedido}
+                          onClick={() => {
+                            const assignedRider = motorizados.find((item) => item.idUsuario === order.idMotorizado);
+                            if (!assignedRider) {
+                              triggerFeedback("❌ El motorizado asignado ya no está disponible. Vuelve a asignarlo.");
+                              return;
+                            }
+                            setIsAssigningOrder(order.idPedido);
+                            void dispatchOrder(
+                              order.idPedido,
+                              order.idMotorizado,
+                              `Despachado con ${assignedRider.nombreCompleto}`
+                            ).then(() => triggerFeedback(`🛵 Pedido #${order.idPedido} despachado con ${assignedRider.nombreCompleto}`))
+                              .catch((error) => triggerFeedback(error instanceof Error ? `❌ ${error.message}` : "❌ No se pudo despachar el pedido."))
+                              .finally(() => setIsAssigningOrder(null));
+                          }}
+                        >
+                          🛵 Despachar pedido asignado
                         </button>
                       </div>
                     </div>
