@@ -3,7 +3,9 @@ import { AuthenticatedRequest } from "../middleware/auth.middleware";
 import {
   createDeliveryZone,
   deleteDeliveryZone,
+  getDeliveryConfig,
   listDeliveryZones,
+  updateDeliveryConfig,
   updateDeliveryZone
 } from "../services/delivery-zone.service";
 
@@ -65,5 +67,27 @@ export const deleteDeliveryZoneController = async (req: AuthenticatedRequest, re
   } catch (error) {
     console.error("Error deleting delivery zone:", error);
     return res.status(500).json({ status: "error", message: "No se pudo eliminar la zona" });
+  }
+};
+
+export const getDeliveryConfigController = async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const data = await getDeliveryConfig();
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(200).json({ status: "success", data });
+  } catch (error) {
+    console.error("Error retrieving delivery config:", error);
+    return res.status(500).json({ status: "error", message: "No se pudo consultar la configuración de delivery" });
+  }
+};
+
+export const updateDeliveryConfigController = async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const threshold = Number(req.body?.umbralEnvioGratis);
+    const data = await updateDeliveryConfig(threshold);
+    return res.status(200).json({ status: "success", data });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "No se pudo actualizar la configuración";
+    return res.status(400).json({ status: "error", message });
   }
 };
