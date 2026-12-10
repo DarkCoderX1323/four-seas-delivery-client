@@ -394,8 +394,9 @@ export const DeliveryZonesModal: React.FC<DeliveryZonesModalProps> = ({
                       className="btn-delete-zone"
                       onClick={() => {
                         if (window.confirm(`¿Eliminar la zona "${z.nombre}"?`)) {
-                          deleteDeliveryZone(z.id);
-                          triggerFeedback(`✓ Zona "${z.nombre}" eliminada.`);
+                          void deleteDeliveryZone(z.id)
+                            .then(() => triggerFeedback(`✓ Zona "${z.nombre}" eliminada del servidor.`))
+                            .catch(() => triggerFeedback(`❌ No se pudo eliminar "${z.nombre}". Puede tener pedidos asociados.`));
                         }
                       }}
                       title="Eliminar distrito"
