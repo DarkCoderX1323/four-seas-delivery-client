@@ -998,6 +998,10 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
                           className="btn-action-primary"
                           disabled={!order.idMotorizado || isAssigningOrder === order.idPedido}
                           onClick={() => {
+                            if (!order.idMotorizado) {
+                              triggerFeedback("❌ Primero asigna un motorizado al pedido.");
+                              return;
+                            }
                             const assignedRider = motorizados.find((item) => item.idUsuario === order.idMotorizado);
                             if (!assignedRider) {
                               triggerFeedback("❌ El motorizado asignado ya no está disponible. Vuelve a asignarlo.");
