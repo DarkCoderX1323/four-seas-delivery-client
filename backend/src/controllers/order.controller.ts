@@ -87,7 +87,9 @@ export const createOrderController = async (
     if (
       message.includes("obligatorios") ||
       message.includes("al menos un plato") ||
-      message.includes("Producto no encontrado")
+      message.includes("Producto no encontrado") ||
+      message.includes("pedido mínimo") ||
+      message.includes("zona de delivery")
     ) {
       return res.status(400).json({ status: "error", message });
     }
