@@ -648,7 +648,8 @@ export const confirmOrderPaymentInDb = async (
       [idPedido, serieNumero, total, false, null]
     );
 
-    if (estadoAnterior !== "ENTREGADO") {
+    // El estado fue validado como EN_CAMINO antes de actualizarlo; registrar siempre la transición.
+    {
       const defaultNote = `Entrega y pago confirmados (${serieNumero}). Comprobante interno registrado; correo no enviado.`;
       await client.query(
         `
@@ -759,7 +760,8 @@ export const reportFailedDeliveryInDb = async (
       [idPedido]
     );
 
-    if (estadoAnterior !== "NO_ENTREGADO") {
+    // El estado fue validado como EN_CAMINO antes de actualizarlo; registrar siempre la transición.
+    {
       await client.query(
         `
         INSERT INTO public.pedido_estado_historial (
