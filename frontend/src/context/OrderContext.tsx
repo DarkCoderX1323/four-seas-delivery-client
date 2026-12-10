@@ -82,6 +82,7 @@ export interface Order {
   comentarios?: string;
   estado: OrderStatus;
   fechaHora: string;
+  idMotorizado?: string;
   motorizadoAsignado?: string;
   pagoConfirmado: boolean;
   pagoConfirmadoPor?: string;
