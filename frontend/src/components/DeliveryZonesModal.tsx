@@ -44,11 +44,14 @@ export const DeliveryZonesModal: React.FC<DeliveryZonesModalProps> = ({
     setTimeout(() => setFeedbackMsg(null), 3000);
   };
 
-  const handleTarifaChange = (id: string, nombre: string, val: string) => {
-    const num = parseFloat(val);
-    if (!isNaN(num) && num >= 0) {
-      updateZoneTarifa(id, num);
-      triggerFeedback(`✓ Tarifa de ${nombre} actualizada a S/ ${num.toFixed(2)}`);
+  const handleTarifaChange = async (id: string, nombre: string, val: string) => {
+    const num = Number(val);
+    if (!Number.isFinite(num) || num < 0) return;
+    try {
+      await updateZoneTarifa(id, num);
+      triggerFeedback(`✓ Tarifa de ${nombre} guardada: S/ ${num.toFixed(2)}`);
+    } catch {
+      triggerFeedback(`❌ No se pudo guardar la tarifa de ${nombre} en el servidor.`);
     }
   };
 
@@ -65,36 +68,43 @@ export const DeliveryZonesModal: React.FC<DeliveryZonesModalProps> = ({
     triggerFeedback(`✓ Tiempo para ${zone.nombre} ajustado a ${tiempo}`);
   };
 
-  const handleToggleZone = (id: string, nombre: string, currentActive: boolean) => {
-    toggleZoneActive(id);
-    triggerFeedback(
-      !currentActive
-        ? `🟢 Cobertura en ${nombre} HABILITADA`
-        : `🔴 Cobertura en ${nombre} DESACTIVADA temporalmente`
-    );
+  const handleToggleZone = async (id: string, nombre: string, currentActive: boolean) => {
+    try {
+      await toggleZoneActive(id);
+      triggerFeedback(
+        !currentActive
+          ? `🟢 Cobertura en ${nombre} HABILITADA`
+          : `🔴 Cobertura en ${nombre} DESACTIVADA temporalmente`
+      );
+    } catch {
+      triggerFeedback(`❌ No se pudo actualizar la cobertura de ${nombre}.`);
+    }
   };
 
-  const handleCreateZone = (e: React.FormEvent) => {
+  const handleCreateZone = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newNombre.trim()) {
       alert("Por favor ingresa el nombre del distrito o zona.");
       return;
     }
 
-    addDeliveryZone({
-      nombre: newNombre.trim(),
-      tarifa: parseFloat(newTarifa) || 5.0,
-      tiempoEstimado: newTiempo.trim() || "35 - 50 min",
-      pedidoMinimo: parseFloat(newPedidoMinimo) || 20.0,
-      activa: true
-    });
-
-    triggerFeedback(`✓ Nueva zona "${newNombre.trim()}" agregada con éxito.`);
-    setNewNombre("");
+    try {
+      await addDeliveryZone({
+        nombre: newNombre.trim(),
+        tarifa: Number(newTarifa),
+        tiempoEstimado: newTiempo.trim() || "35 - 50 min",
+        pedidoMinimo: Number(newPedidoMinimo),
+        activa: true
+      });
+      triggerFeedback(`✓ Nueva zona "${newNombre.trim()}" guardada en el servidor.`);
+      setNewNombre("");
     setNewTarifa("5.00");
     setNewTiempo("35 - 45 min");
-    setNewPedidoMinimo("25.00");
-    setIsAddingNew(false);
+      setNewPedidoMinimo("25.00");
+      setIsAddingNew(false);
+    } catch {
+      triggerFeedback("❌ No se pudo guardar la nueva zona en el servidor.");
+    }
   };
 
   const handleSaveFreeDelivery = async (e: React.FormEvent) => {
