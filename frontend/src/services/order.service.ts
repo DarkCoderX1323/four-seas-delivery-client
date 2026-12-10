@@ -71,6 +71,7 @@ export function mapBackendOrderToFrontend(record: BackendOrderRecord): Order {
   return {
     idPedido: Number(record.idPedido),
     clienteId: record.idUsuarioCliente ? String(record.idUsuarioCliente) : undefined,
+    idMotorizado: record.idMotorizado ? String(record.idMotorizado) : undefined,
     motorizadoAsignado: record.motorizadoAsignado,
     clienteUsuario: record.clienteUsuario || undefined,
     cliente: {
