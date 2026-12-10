@@ -97,15 +97,23 @@ export const DeliveryZonesModal: React.FC<DeliveryZonesModalProps> = ({
     setIsAddingNew(false);
   };
 
-  const handleSaveFreeDelivery = (e: React.FormEvent) => {
+  const handleSaveFreeDelivery = async (e: React.FormEvent) => {
     e.preventDefault();
-    const val = parseFloat(tempFreeThreshold) || 0;
-    setFreeDeliveryThreshold(val);
-    triggerFeedback(
-      val > 0
-        ? `✓ Envío gratis activado para compras mayores a S/ ${val.toFixed(2)}`
-        : "✓ Promoción de envío gratis desactivada"
-    );
+    const val = Number(tempFreeThreshold);
+    if (!Number.isFinite(val) || val < 0) {
+      triggerFeedback("❌ Ingresa un umbral válido igual o mayor que cero.");
+      return;
+    }
+    try {
+      await setFreeDeliveryThreshold(val);
+      triggerFeedback(
+        val > 0
+          ? `✓ Envío gratis sincronizado para compras desde S/ ${val.toFixed(2)}`
+          : "✓ Promoción de envío gratis desactivada para todos los clientes"
+      );
+    } catch {
+      triggerFeedback("❌ No se pudo guardar la configuración de envío gratis en el servidor.");
+    }
   };
 
   const activeCount = deliveryZones.filter((z) => z.activa).length;
