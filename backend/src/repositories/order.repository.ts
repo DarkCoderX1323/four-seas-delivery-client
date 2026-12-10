@@ -826,7 +826,7 @@ export const findActiveMotorizados = async (): Promise<MotorizadoRecord[]> => {
   const result = await pool.query(
     `SELECT id_usuario AS "idUsuario", nombre_completo AS "nombreCompleto"
      FROM public.usuario
-     WHERE UPPER(rol) = 'MOTORIZADO' AND activo = TRUE
+     WHERE UPPER(BTRIM(rol)) = 'MOTORIZADO' AND activo = TRUE
      ORDER BY nombre_completo ASC;`
   );
   return result.rows.map((row) => ({
@@ -861,7 +861,7 @@ export const dispatchOrderInDb = async (
     const riderRes = await client.query<{ nombre_completo: string }>(
       `SELECT nombre_completo
        FROM public.usuario
-       WHERE id_usuario = $1 AND UPPER(rol) = 'MOTORIZADO' AND activo = TRUE
+       WHERE id_usuario = $1 AND UPPER(BTRIM(rol)) = 'MOTORIZADO' AND activo = TRUE
        FOR UPDATE;`,
       [idMotorizado]
     );
@@ -919,7 +919,7 @@ export const assignMotorizadoInDb = async (
     }
     const rider = await client.query(
       `SELECT id_usuario FROM public.usuario
-       WHERE id_usuario = $1 AND UPPER(rol) = 'MOTORIZADO' AND activo = TRUE;`,
+       WHERE id_usuario = $1 AND UPPER(BTRIM(rol)) = 'MOTORIZADO' AND activo = TRUE;`,
       [idMotorizado]
     );
     if (!rider.rows[0]) throw new Error("El motorizado no existe, está inactivo o no tiene el rol requerido");
