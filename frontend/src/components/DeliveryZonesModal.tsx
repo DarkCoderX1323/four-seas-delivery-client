@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useStore } from "../context/StoreContext";
 import type { DeliveryZone } from "../context/StoreContext";
 import { useAuth } from "../context/AuthContext";
@@ -37,6 +37,10 @@ export const DeliveryZonesModal: React.FC<DeliveryZonesModalProps> = ({
     freeDeliveryThreshold.toString()
   );
 
+  useEffect(() => {
+    setTempFreeThreshold(freeDeliveryThreshold.toString());
+  }, [freeDeliveryThreshold]);
+
   if (!isOpen) return null;
 
   const triggerFeedback = (msg: string) => {
@@ -55,17 +59,24 @@ export const DeliveryZonesModal: React.FC<DeliveryZonesModalProps> = ({
     }
   };
 
-  const handleMinimoChange = (zone: DeliveryZone, val: string) => {
-    const num = parseFloat(val);
-    if (!isNaN(num) && num >= 0) {
-      updateZoneDetails({ ...zone, pedidoMinimo: num });
-      triggerFeedback(`✓ Pedido mínimo para ${zone.nombre} fijado en S/ ${num.toFixed(2)}`);
+  const handleMinimoChange = async (zone: DeliveryZone, val: string) => {
+    const num = Number(val);
+    if (!Number.isFinite(num) || num < 0) return;
+    try {
+      await updateZoneDetails({ ...zone, pedidoMinimo: num });
+      triggerFeedback(`✓ Pedido mínimo para ${zone.nombre} guardado en S/ ${num.toFixed(2)}`);
+    } catch {
+      triggerFeedback(`❌ No se pudo guardar el pedido mínimo de ${zone.nombre}.`);
     }
   };
 
-  const handleTiempoChange = (zone: DeliveryZone, tiempo: string) => {
-    updateZoneDetails({ ...zone, tiempoEstimado: tiempo });
-    triggerFeedback(`✓ Tiempo para ${zone.nombre} ajustado a ${tiempo}`);
+  const handleTiempoChange = async (zone: DeliveryZone, tiempo: string) => {
+    try {
+      await updateZoneDetails({ ...zone, tiempoEstimado: tiempo });
+      triggerFeedback(`✓ Tiempo para ${zone.nombre} guardado: ${tiempo}`);
+    } catch {
+      triggerFeedback(`❌ No se pudo guardar el tiempo de ${zone.nombre}.`);
+    }
   };
 
   const handleToggleZone = async (id: string, nombre: string, currentActive: boolean) => {
@@ -98,8 +109,8 @@ export const DeliveryZonesModal: React.FC<DeliveryZonesModalProps> = ({
       });
       triggerFeedback(`✓ Nueva zona "${newNombre.trim()}" guardada en el servidor.`);
       setNewNombre("");
-    setNewTarifa("5.00");
-    setNewTiempo("35 - 45 min");
+      setNewTarifa("5.00");
+      setNewTiempo("35 - 45 min");
       setNewPedidoMinimo("25.00");
       setIsAddingNew(false);
     } catch {
