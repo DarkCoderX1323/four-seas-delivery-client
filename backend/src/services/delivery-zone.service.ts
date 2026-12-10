@@ -2,6 +2,8 @@ import {
   createDeliveryZoneInDb,
   deleteDeliveryZoneInDb,
   findDeliveryZones,
+  findDeliveryConfig,
+  updateDeliveryConfigInDb,
   updateDeliveryZoneInDb
 } from "../repositories/delivery-zone.repository";
 
@@ -26,3 +28,12 @@ export const updateDeliveryZone = (id: number, input: {
 };
 
 export const deleteDeliveryZone = (id: number) => deleteDeliveryZoneInDb(id);
+
+export const getDeliveryConfig = () => findDeliveryConfig();
+
+export const updateDeliveryConfig = (umbralEnvioGratis: number) => {
+  if (!Number.isFinite(umbralEnvioGratis) || umbralEnvioGratis < 0) {
+    throw new Error("El umbral de envío gratis no es válido");
+  }
+  return updateDeliveryConfigInDb(Number(umbralEnvioGratis.toFixed(2)));
+};
