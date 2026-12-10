@@ -322,6 +322,21 @@ async function applySchema(): Promise<void> {
     "pedido.fk_motorizado"
   );
 
+  // 9. Configuración global de delivery compartida entre administración y clientes.
+  await safeQuery(
+    `
+    CREATE TABLE IF NOT EXISTS public.configuracion_delivery (
+      id SMALLINT PRIMARY KEY CHECK (id = 1),
+      umbral_envio_gratis NUMERIC(10,2) NOT NULL DEFAULT 80.00,
+      actualizado_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    INSERT INTO public.configuracion_delivery (id, umbral_envio_gratis)
+    VALUES (1, 80.00)
+    ON CONFLICT (id) DO NOTHING;
+    `,
+    "configuracion_delivery.table"
+  );
+
   // 7. No crear ni restablecer cuentas con credenciales predeterminadas.
   // Las cuentas del personal se gestionan desde el panel administrativo.
   // Se conservan intactos todos los usuarios existentes.
