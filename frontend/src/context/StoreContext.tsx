@@ -12,7 +12,9 @@ import {
   getDeliveryZonesApi,
   createDeliveryZoneApi,
   updateDeliveryZoneApi,
-  deleteDeliveryZoneApi
+  deleteDeliveryZoneApi,
+  getDeliveryConfigApi,
+  updateDeliveryConfigApi
 } from "../services/delivery-zone.service";
 
 export interface DeliveryZone {
@@ -52,8 +54,9 @@ interface StoreContextType {
 
   // Zonas de Cobertura y Tarifas de Delivery
   deliveryZones: DeliveryZone[];
+  deliveryZonesLoading: boolean;
   freeDeliveryThreshold: number;
-  setFreeDeliveryThreshold: (amount: number) => void;
+  setFreeDeliveryThreshold: (amount: number) => Promise<void>;
   refreshDeliveryZones: () => Promise<void>;
   updateZoneTarifa: (id: string, tarifa: number) => Promise<void>;
   updateZoneDetails: (zone: DeliveryZone) => Promise<void>;
@@ -65,7 +68,6 @@ interface StoreContextType {
 
 const STORE_OPEN_KEY = "four_seas_store_open_status_v1";
 const STORE_REASON_KEY = "four_seas_store_closed_reason_v1";
-const STORE_FREE_DELIVERY_KEY = "four_seas_free_delivery_v1";
 
 const StoreContext = createContext<StoreContextType | undefined>(undefined);
 
@@ -94,19 +96,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // 3. Zonas de cobertura: PostgreSQL es la fuente de verdad.
   const [deliveryZones, setDeliveryZones] = useState<DeliveryZone[]>([]);
-  const [freeDeliveryThreshold, setFreeDeliveryThresholdState] = useState<number>(() => {
-    const saved = localStorage.getItem(STORE_FREE_DELIVERY_KEY);
-    return saved !== null ? parseFloat(saved) : 80.0;
-  });
+  const [deliveryZonesLoading, setDeliveryZonesLoading] = useState(true);
+  const [freeDeliveryThreshold, setFreeDeliveryThresholdState] = useState<number>(80.0);
 
-  const setFreeDeliveryThreshold = (amount: number) => {
-    setFreeDeliveryThresholdState(amount);
-    localStorage.setItem(STORE_FREE_DELIVERY_KEY, amount.toString());
+  const setFreeDeliveryThreshold = async (amount: number) => {
+    const saved = await updateDeliveryConfigApi(amount);
+    setFreeDeliveryThresholdState(saved.umbralEnvioGratis);
   };
 
   const refreshDeliveryZones = async () => {
-    const zones = await getDeliveryZonesApi();
-    setDeliveryZones(zones);
+    setDeliveryZonesLoading(true);
+    try {
+      const zones = await getDeliveryZonesApi();
+      setDeliveryZones(zones);
+    } finally {
+      setDeliveryZonesLoading(false);
+    }
   };
 
   const updateZoneTarifa = async (id: string, tarifa: number) => {
@@ -182,6 +187,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     void refreshDeliveryZones().catch((error) => {
       console.error("No se pudieron cargar las zonas de delivery:", error);
     });
+    void getDeliveryConfigApi()
+      .then((config) => setFreeDeliveryThresholdState(config.umbralEnvioGratis))
+      .catch((error) => {
+        console.error("No se pudo cargar la configuración de delivery:", error);
+      });
   }, [user?.id, user?.rol]);
 
   const toggleStoreOpen = (forceState?: boolean) => {
@@ -275,6 +285,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         refreshCatalog,
         outOfStockCount,
         deliveryZones,
+        deliveryZonesLoading,
         freeDeliveryThreshold,
         refreshDeliveryZones,
         setFreeDeliveryThreshold,
