@@ -214,14 +214,14 @@ export const DeliveryZonesModal: React.FC<DeliveryZonesModalProps> = ({
             <button
               className="btn-reset-stock"
               onClick={() => {
-                if (window.confirm("¿Restablecer las tarifas de los distritos a los valores recomendados?")) {
+                if (window.confirm("¿Volver a consultar las zonas y tarifas guardadas en el servidor?")) {
                   resetDefaultZones();
-                  triggerFeedback("✓ Tarifas restablecidas por defecto.");
+                  triggerFeedback("✓ Zonas y tarifas sincronizadas desde el servidor.");
                 }
               }}
-              title="Restablecer tarifas predeterminadas de Lima"
+              title="Volver a consultar la configuración guardada"
             >
-              🔄 Tarifas Iniciales
+              🔄 Actualizar desde servidor
             </button>
           </div>
         </div>
