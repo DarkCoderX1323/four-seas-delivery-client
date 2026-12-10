@@ -194,6 +194,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
   }, [user?.id, user?.rol]);
 
+  // Mantener cobertura y tarifas sincronizadas entre el panel administrativo y el checkout.
+  useEffect(() => {
+    const refreshDeliverySettings = () => {
+      if (document.visibilityState !== "visible") return;
+      void getDeliveryZonesApi()
+        .then(setDeliveryZones)
+        .catch((error) => console.error("No se pudieron sincronizar las zonas de delivery:", error));
+      void getDeliveryConfigApi()
+        .then((config) => setFreeDeliveryThresholdState(config.umbralEnvioGratis))
+        .catch((error) => console.error("No se pudo sincronizar la configuración de delivery:", error));
+    };
+
+    const interval = window.setInterval(refreshDeliverySettings, 30000);
+    document.addEventListener("visibilitychange", refreshDeliverySettings);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshDeliverySettings);
+    };
+  }, []);
+
   const toggleStoreOpen = (forceState?: boolean) => {
     setIsStoreOpen((prev) => {
       const next = forceState !== undefined ? forceState : !prev;
