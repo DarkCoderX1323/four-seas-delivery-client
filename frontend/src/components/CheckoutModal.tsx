@@ -29,7 +29,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const { cart, subtotal, clearCart } = useCart();
   const { user, isAuthenticated, setIsAuthModalOpen, currentAddress } = useAuth();
   const { createOrder } = useOrders();
-  const { isStoreOpen, closedReason, deliveryZones, freeDeliveryThreshold } = useStore();
+  const { isStoreOpen, closedReason, deliveryZones, deliveryZonesLoading, freeDeliveryThreshold } = useStore();
 
   const [nombre, setNombre] = useState("");
   const [telefono, setTelefono] = useState("");
@@ -98,23 +98,29 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const currentZone =
     activeZones.find((z) => z.id === effectiveZonaId) ||
     activeZones[0] || {
-      id: "0",
-      nombre: "San Miguel",
-      tarifa: 4.0,
-      tiempoEstimado: "30 - 45 min",
-      pedidoMinimo: 20.0,
-      activa: true
+      id: "",
+      nombre: "Sin zonas disponibles",
+      tarifa: 0,
+      tiempoEstimado: "No disponible",
+      pedidoMinimo: 0,
+      activa: false
     };
 
   const isFreeDelivery = freeDeliveryThreshold > 0 && subtotal >= freeDeliveryThreshold;
   const costoEnvio = isFreeDelivery ? 0 : currentZone.tarifa;
   const grandTotal = subtotal + costoEnvio;
-  const isMinOrderMet = subtotal >= currentZone.pedidoMinimo;
+  const isMinOrderMet = currentZone.activa && subtotal >= currentZone.pedidoMinimo;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!isStoreOpen) {
       alert(`En este momento Four Seas está en pausa operativa:\n\n"${closedReason}"`);
+      return;
+    }
+    if (!currentZone.activa) {
+      alert(deliveryZonesLoading
+        ? "Estamos cargando las zonas de cobertura. Inténtalo en unos segundos."
+        : "No hay zonas de delivery activas. Contacta con el restaurante.");
       return;
     }
     if (!isMinOrderMet) {
@@ -315,7 +321,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     id="chk_zona"
                     value={effectiveZonaId}
                     onChange={(e) => setZonaId(e.target.value)}
+                    disabled={deliveryZonesLoading || activeZones.length === 0}
                   >
+                    {activeZones.length === 0 && (
+                      <option value="">
+                        {deliveryZonesLoading ? "Cargando zonas..." : "No hay zonas activas"}
+                      </option>
+                    )}
                     {activeZones.map((z) => (
                       <option key={z.id} value={z.id}>
                         {z.nombre} · {isFreeDelivery ? "Envío Gratis 🎉" : `S/ ${z.tarifa.toFixed(2)}`} · ⏱️ {z.tiempoEstimado}
@@ -452,6 +464,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   </div>
                 </div>
 
+                {activeZones.length === 0 && (
+                  <div className="alert alert-error" style={{ marginBottom: "1rem" }}>
+                    {deliveryZonesLoading
+                      ? "Consultando las zonas de delivery..."
+                      : "No hay zonas de delivery activas. No es posible registrar el pedido."}
+                  </div>
+                )}
+
                 {!isStoreOpen && (
                   <div className="alert alert-error" style={{ marginBottom: "1rem" }}>
                     🏮 <strong>Restaurante en Pausa Operativa:</strong> {closedReason}
@@ -466,7 +486,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
                 <button
                   type="submit"
-                  disabled={isSubmitting || cart.length === 0 || !isStoreOpen || !isMinOrderMet}
+                  disabled={isSubmitting || cart.length === 0 || !isStoreOpen || !isMinOrderMet || !currentZone.activa}
                   className="submit-order-btn"
                 >
                   {!isStoreOpen
