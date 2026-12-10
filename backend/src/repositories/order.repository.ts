@@ -325,9 +325,22 @@ export const createOrderInDb = async (
     }
 
     // 2. Resolver una zona existente y activa. Nunca crear tarifas desde datos del navegador.
-    const zoneMatch = await client.query<{ id_zona: number; tarifa: string }>(
-      `SELECT id_zona, tarifa FROM public.zona_delivery
-       WHERE LOWER(nombre) = LOWER($1) AND activa = TRUE
+    const zoneMatch = await client.query<{
+      id_zona: number;
+      tarifa: string;
+      pedido_minimo: string;
+      umbral_envio_gratis: string;
+    }>(
+      `SELECT
+         z.id_zona,
+         z.tarifa,
+         z.pedido_minimo,
+         cfg.umbral_envio_gratis
+       FROM public.zona_delivery z
+       CROSS JOIN public.configuracion_delivery cfg
+       WHERE cfg.id = 1
+         AND LOWER(TRIM(z.nombre)) = LOWER(TRIM($1))
+         AND z.activa = TRUE
        LIMIT 1;`,
       [data.cliente.distrito]
     );
@@ -337,7 +350,9 @@ export const createOrderInDb = async (
     }
 
     const idZona = zoneMatch.rows[0].id_zona;
-    const costoEnvio = Number(zoneMatch.rows[0].tarifa);
+    const tarifaZona = Number(zoneMatch.rows[0].tarifa);
+    const pedidoMinimo = Number(zoneMatch.rows[0].pedido_minimo);
+    const umbralEnvioGratis = Number(zoneMatch.rows[0].umbral_envio_gratis);
 
     // 3. Validar productos y calcular importes usando precios oficiales de PostgreSQL.
     let subtotal = 0;
@@ -382,6 +397,12 @@ export const createOrderInDb = async (
     }
 
     subtotal = Number(subtotal.toFixed(2));
+    if (subtotal < pedidoMinimo) {
+      throw new Error(`El pedido mínimo para ${data.cliente.distrito} es de S/ ${pedidoMinimo.toFixed(2)}`);
+    }
+
+    const costoEnvio =
+      umbralEnvioGratis > 0 && subtotal >= umbralEnvioGratis ? 0 : tarifaZona;
     const total = Number((subtotal + costoEnvio).toFixed(2));
 
     // 3. Crear pedido con pago_confirmado = FALSE y SIN comprobante emitido aún
