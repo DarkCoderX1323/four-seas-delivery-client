@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
 import { useOrders, isOrderPaidAndDelivered } from "../context/OrderContext";
 import type { Order, OrderStatus } from "../context/OrderContext";
 import { useAuth } from "../context/AuthContext";
@@ -55,6 +55,7 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
   const [motorizados, setMotorizados] = useState<MotorizadoOption[]>([]);
   const [selectedMotorizado, setSelectedMotorizado] = useState("");
   const [motorizadosError, setMotorizadosError] = useState<string | null>(null);
+  const [isLoadingMotorizados, setIsLoadingMotorizados] = useState(false);
   const [isAssigningOrder, setIsAssigningOrder] = useState<number | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
@@ -88,10 +89,12 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
     setTimeout(() => setActionFeedback(null), 3000);
   };
 
-  useEffect(() => {
+  const loadMotorizados = useCallback(async () => {
     if (!isAuthenticated || !user || !["ADMINISTRADOR", "RECEPCION"].includes(user.rol)) return;
+    setIsLoadingMotorizados(true);
     setMotorizadosError(null);
-    void getMotorizadosApi().then((items) => {
+    try {
+      const items = await getMotorizadosApi();
       setMotorizados(items);
       setSelectedMotorizado((current) =>
         items.some((item) => item.idUsuario === current)
@@ -101,12 +104,19 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
       if (items.length === 0) {
         setMotorizadosError("No hay cuentas de motorizado activas. Verifica su rol y estado en Administración > Personal.");
       }
-    }).catch((error) => {
+    } catch (error) {
       console.error("No se pudo cargar la flota de motorizados:", error);
       setMotorizados([]);
+      setSelectedMotorizado("");
       setMotorizadosError("No se pudo consultar la flota. Comprueba la conexión y vuelve a intentarlo.");
-    });
+    } finally {
+      setIsLoadingMotorizados(false);
+    }
   }, [isAuthenticated, user?.id, user?.rol]);
+
+  useEffect(() => {
+    void loadMotorizados();
+  }, [loadMotorizados]);
 
   // 1. Verificación: Si no ha iniciado sesión, bloquear acceso
   if (!isAuthenticated || !user) {
@@ -947,7 +957,12 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
                         </p>
                       )}
                       {motorizadosError && (
-                        <p className="text-muted" role="status">{motorizadosError}</p>
+                        <p className="text-muted" role="status">
+                          {motorizadosError}{" "}
+                          <button type="button" onClick={() => void loadMotorizados()} disabled={isLoadingMotorizados}>
+                            {isLoadingMotorizados ? "Consultando..." : "Reintentar"}
+                          </button>
+                        </p>
                       )}
                       <div className="assign-row">
                         <select
@@ -962,7 +977,7 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
                           ))}
                         </select>
                         <button
-                          className="btn-action-secondary"
+                          className="btn-action-primary"
                           disabled={!selectedMotorizado || isAssigningOrder === order.idPedido}
                           onClick={() => {
                             const rider = motorizados.find((item) => item.idUsuario === selectedMotorizado);
