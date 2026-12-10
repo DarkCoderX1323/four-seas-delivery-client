@@ -58,3 +58,33 @@ export const deleteDeliveryZoneInDb = async (id: number): Promise<boolean> => {
   );
   return result.rowCount === 1;
 };
+
+export interface DeliveryConfigRecord {
+  umbralEnvioGratis: number;
+}
+
+export const findDeliveryConfig = async (): Promise<DeliveryConfigRecord> => {
+  const result = await pool.query(
+    `SELECT umbral_envio_gratis::float8 AS "umbralEnvioGratis"
+     FROM public.configuracion_delivery WHERE id = 1;`
+  );
+  if (!result.rows[0]) {
+    throw new Error("No se encontró la configuración de delivery");
+  }
+  return result.rows[0];
+};
+
+export const updateDeliveryConfigInDb = async (
+  umbralEnvioGratis: number
+): Promise<DeliveryConfigRecord> => {
+  const result = await pool.query(
+    `INSERT INTO public.configuracion_delivery (id, umbral_envio_gratis, actualizado_en)
+     VALUES (1, $1, CURRENT_TIMESTAMP)
+     ON CONFLICT (id) DO UPDATE
+       SET umbral_envio_gratis = EXCLUDED.umbral_envio_gratis,
+           actualizado_en = CURRENT_TIMESTAMP
+     RETURNING umbral_envio_gratis::float8 AS "umbralEnvioGratis";`,
+    [umbralEnvioGratis]
+  );
+  return result.rows[0];
+};
