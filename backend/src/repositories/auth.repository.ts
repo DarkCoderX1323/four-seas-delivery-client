@@ -11,6 +11,8 @@ export interface AuthUserProfile {
   telefono: string | null;
   direccion: string | null;
   distrito: string | null;
+  puntosAcumulados?: number;
+  codigoReferido?: string | null;
 }
 
 interface AuthUserWithPassword extends AuthUserProfile {
@@ -30,6 +32,8 @@ export const findAuthUserByUsernameOrEmail = async (
       u.rol,
       u.activo,
       u.password_hash AS "passwordHash",
+      COALESCE(u.puntos_acumulados, 0)::int AS "puntosAcumulados",
+      u.codigo_referido AS "codigoReferido",
       c.telefono,
       c.direccion,
       c.distrito
@@ -56,6 +60,8 @@ export const findAuthProfileById = async (
       u.auth_provider AS "authProvider",
       u.rol,
       u.activo,
+      COALESCE(u.puntos_acumulados, 0)::int AS "puntosAcumulados",
+      u.codigo_referido AS "codigoReferido",
       c.telefono,
       c.direccion,
       c.distrito
@@ -69,6 +75,16 @@ export const findAuthProfileById = async (
   return result.rows[0] ?? null;
 };
 
+export const findUserByReferralCode = async (
+  codigoReferido: string
+): Promise<number | null> => {
+  const res = await pool.query<{ id_usuario: number }>(
+    `SELECT id_usuario FROM public.usuario WHERE UPPER(codigo_referido) = UPPER($1) LIMIT 1;`,
+    [codigoReferido.trim()]
+  );
+  return res.rows[0]?.id_usuario ?? null;
+};
+
 export const createClientAccount = async (data: {
   nombreUsuario: string;
   nombreCompleto: string;
@@ -78,11 +94,13 @@ export const createClientAccount = async (data: {
   telefono: string;
   direccion: string;
   distrito: string;
+  referidoPorId?: number | null;
 }): Promise<AuthUserProfile> => {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
 
+    const initialPoints = data.referidoPorId ? 5 : 0;
     const userRes = await client.query<{
       idUsuario: string;
       nombreUsuario: string;
@@ -91,6 +109,7 @@ export const createClientAccount = async (data: {
       authProvider: string;
       rol: string;
       activo: boolean;
+      puntosAcumulados: number;
     }>(
       `
       INSERT INTO public.usuario (
@@ -99,9 +118,11 @@ export const createClientAccount = async (data: {
         email,
         auth_provider,
         rol,
-        password_hash
+        password_hash,
+        puntos_acumulados,
+        referido_por_id
       )
-      VALUES ($1, $2, $3, $4, 'CLIENTE', $5)
+      VALUES ($1, $2, $3, $4, 'CLIENTE', $5, $6, $7)
       RETURNING
         id_usuario AS "idUsuario",
         nombre_usuario AS "nombreUsuario",
@@ -109,18 +130,29 @@ export const createClientAccount = async (data: {
         email,
         auth_provider AS "authProvider",
         rol,
-        activo;
+        activo,
+        COALESCE(puntos_acumulados, 0)::int AS "puntosAcumulados";
       `,
       [
         data.nombreUsuario,
         data.nombreCompleto,
         data.email,
         data.authProvider,
-        data.passwordHash
+        data.passwordHash,
+        initialPoints,
+        data.referidoPorId ?? null
       ]
     );
 
     const userRow = userRes.rows[0];
+    const cleanPrefix =
+      data.nombreUsuario.replace(/[^a-zA-Z0-9]/g, "").slice(0, 3).toUpperCase() || "CLI";
+    const codigoReferido = `FS-${userRow.idUsuario}-${cleanPrefix}`;
+
+    await client.query(
+      `UPDATE public.usuario SET codigo_referido = $2 WHERE id_usuario = $1;`,
+      [userRow.idUsuario, codigoReferido]
+    );
 
     const existingCli = await client.query<{ id_cliente: number }>(
       `SELECT id_cliente FROM public.cliente WHERE id_usuario = $1 LIMIT 1;`,
@@ -171,6 +203,7 @@ export const createClientAccount = async (data: {
 
     return {
       ...userRow,
+      codigoReferido,
       telefono: data.telefono,
       direccion: data.direccion,
       distrito: data.distrito
@@ -306,6 +339,8 @@ export interface ClientTraceabilityRecord {
   email: string | null;
   telefono: string | null;
   distrito: string | null;
+  puntosAcumulados: number;
+  codigoReferido: string | null;
   fechaRegistro: string;
   ultimoAcceso: string | null;
   ultimaActividad: string | null;
@@ -325,6 +360,8 @@ export const findClientsTraceability = async (): Promise<ClientTraceabilityRecor
       u.email,
       c.telefono,
       c.distrito,
+      COALESCE(u.puntos_acumulados, 0)::int AS "puntosAcumulados",
+      u.codigo_referido AS "codigoReferido",
       u.fecha_registro AS "fechaRegistro",
       u.ultimo_acceso AS "ultimoAcceso",
       u.ultima_actividad AS "ultimaActividad",

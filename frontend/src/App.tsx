@@ -8,10 +8,16 @@ import {
   useLocation,
   useNavigate
 } from "react-router-dom";
-import { CartProvider } from "./context/CartContext";
+import { CartProvider, useCart } from "./context/CartContext";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { OrderProvider } from "./context/OrderContext";
 import { StoreProvider } from "./context/StoreContext";
+import {
+  getVisitSessionId,
+  savePendingReferral,
+  sendVisitHeartbeatApi,
+  trackFunnelEventApi
+} from "./services/analytics.service";
 import { Header } from "./components/Header";
 import type { AppTab } from "./components/Header";
 import { RoleWorkspaceLayout, ROLE_HOME_PATH } from "./components/RoleWorkspaceLayout";
@@ -76,10 +82,94 @@ function StorefrontLayout({ searchTerm, onSearchChange }: StorefrontLayoutProps)
 function AppRoutes() {
   const [searchTerm, setSearchTerm] = useState("");
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
-  const { isAuthenticated, user, authToast, clearAuthToast } = useAuth();
+  const [promoNotice, setPromoNotice] = useState<string | null>(null);
+  const {
+    isAuthenticated,
+    user,
+    authToast,
+    clearAuthToast,
+    currentAddress,
+    setIsAuthModalOpen,
+    setAuthModalTab
+  } = useAuth();
+  const { totalItems, subtotal, applyPromoCode } = useCart();
   const navigate = useNavigate();
   const location = useLocation();
   const previousUserKeyRef = useRef<string | null>(null);
+  const trackedInitialVisitRef = useRef(false);
+
+  // Detectar ?promo=CODE y ?ref=CODE en enlaces de campañas WhatsApp o referidos
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const promoCode = params.get("promo") || params.get("cupon");
+    const refCode = params.get("ref");
+
+    if (refCode && refCode.trim()) {
+      savePendingReferral(refCode);
+      if (!isAuthenticated) {
+        setAuthModalTab("register");
+        setIsAuthModalOpen(true);
+      }
+    }
+
+    if (promoCode && promoCode.trim()) {
+      void applyPromoCode(promoCode).then((res) => {
+        if (res.success) {
+          setPromoNotice(res.message);
+          window.setTimeout(() => setPromoNotice(null), 6500);
+        }
+      });
+    }
+
+    if (promoCode || refCode) {
+      const cleanUrl = `${window.location.pathname}${window.location.hash}`;
+      window.history.replaceState({}, "", cleanUrl);
+    }
+  }, [applyPromoCode, isAuthenticated, setAuthModalTab, setIsAuthModalOpen]);
+
+  // Telemetría en vivo de sesiones y embudo (visitantes y clientes)
+  useEffect(() => {
+    const sessionId = getVisitSessionId();
+    const stage = isCheckoutOpen ? "CHECKOUT" : totalItems > 0 ? "CARRITO" : "CARTA";
+
+    if (!trackedInitialVisitRef.current) {
+      trackedInitialVisitRef.current = true;
+      void trackFunnelEventApi({
+        tipoEvento: "VISITA_CARTA",
+        detalle: `Ingresó a ${location.pathname}`,
+        distrito: user?.distrito
+      });
+    }
+
+    const sendHeartbeat = () => {
+      if (document.visibilityState !== "visible") return;
+      void sendVisitHeartbeatApi({
+        sessionId,
+        nombreVisitante: user?.nombreCompleto || "Visitante Web",
+        rol: user?.rol || "VISITANTE",
+        etapaActual: stage,
+        itemsCarrito: totalItems,
+        montoCarrito: subtotal,
+        distrito: user?.distrito || currentAddress
+      }).catch(() => {
+        // Ignorar errores no críticos de telemetría
+      });
+    };
+
+    sendHeartbeat();
+    const interval = window.setInterval(sendHeartbeat, 25000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        sendHeartbeat();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [isCheckoutOpen, totalItems, subtotal, user, currentAddress, location.pathname]);
 
   // Redirigir automáticamente a cada rol hacia su espacio uniformizado al iniciar o recargar sesión
   useEffect(() => {
@@ -116,13 +206,16 @@ function AppRoutes() {
 
   return (
     <>
-      {authToast && (
+      {(authToast || promoNotice) && (
         <div className="global-auth-toast" role="status">
-          <span>{authToast.message}</span>
+          <span>{promoNotice || authToast?.message}</span>
           <button
             type="button"
             className="toast-close-btn"
-            onClick={clearAuthToast}
+            onClick={() => {
+              setPromoNotice(null);
+              clearAuthToast();
+            }}
             aria-label="Cerrar aviso"
           >
             ✕

@@ -75,6 +75,10 @@ export interface Order {
   items: OrderItem[];
   subtotal: number;
   costoEnvio: number;
+  descuento?: number;
+  codigoPromocion?: string;
+  puntosCanjeados?: number;
+  descuentoPuntos?: number;
   total: number;
   metodoPago: string;
   montoEfectivo?: string;
@@ -251,11 +255,22 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       void syncOrdersFromApi();
     }, 0);
     const interval = window.setInterval(() => {
-      void syncOrdersFromApi();
-    }, 15000);
+      if (document.visibilityState === "visible") {
+        void syncOrdersFromApi();
+      }
+    }, 20000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void syncOrdersFromApi();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
       window.clearTimeout(timer);
       window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [isAuthenticated, user, syncOrdersFromApi]);
 
@@ -303,7 +318,11 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           costoEnvio: orderData.costoEnvio,
           total: orderData.total,
           metodoPago: orderData.metodoPago,
-          comentarios: orderData.comentarios
+          comentarios: orderData.comentarios,
+          codigoPromocion: orderData.codigoPromocion,
+          descuento: orderData.descuento,
+          puntosCanjeados: orderData.puntosCanjeados,
+          descuentoPuntos: orderData.descuentoPuntos
         });
         setOrders((prev) => [created, ...prev.filter((o) => o.idPedido !== created.idPedido)]);
         setActiveOrderId(created.idPedido);

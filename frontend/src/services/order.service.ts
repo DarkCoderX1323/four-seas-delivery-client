@@ -22,6 +22,10 @@ interface BackendOrderRecord {
   }>;
   subtotal: number;
   costoEnvio: number;
+  codigoPromocion?: string;
+  descuento?: number;
+  puntosCanjeados?: number;
+  descuentoPuntos?: number;
   total: number;
   metodoPago: string;
   comentarios?: string;
@@ -89,6 +93,10 @@ export function mapBackendOrderToFrontend(record: BackendOrderRecord): Order {
     })),
     subtotal: Number(record.subtotal),
     costoEnvio: Number(record.costoEnvio),
+    codigoPromocion: record.codigoPromocion,
+    descuento: record.descuento ? Number(record.descuento) : undefined,
+    puntosCanjeados: record.puntosCanjeados ? Number(record.puntosCanjeados) : undefined,
+    descuentoPuntos: record.descuentoPuntos ? Number(record.descuentoPuntos) : undefined,
     total: Number(record.total),
     metodoPago: record.metodoPago,
     comentarios: record.comentarios,
@@ -152,6 +160,10 @@ export const createOrderApi = async (payload: {
   }>;
   subtotal: number;
   costoEnvio: number;
+  codigoPromocion?: string;
+  descuento?: number;
+  puntosCanjeados?: number;
+  descuentoPuntos?: number;
   total: number;
   metodoPago: string;
   comentarios?: string;

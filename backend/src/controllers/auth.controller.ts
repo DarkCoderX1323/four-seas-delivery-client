@@ -22,7 +22,8 @@ export const registerController = async (
       password,
       telefono,
       direccion,
-      distrito
+      distrito,
+      codigoReferido
     } = req.body;
 
     if (
@@ -44,7 +45,8 @@ export const registerController = async (
       password,
       telefono: typeof telefono === "string" ? telefono : undefined,
       direccion: typeof direccion === "string" ? direccion : undefined,
-      distrito: typeof distrito === "string" ? distrito : undefined
+      distrito: typeof distrito === "string" ? distrito : undefined,
+      codigoReferido: typeof codigoReferido === "string" ? codigoReferido : undefined
     });
 
     return res.status(201).json({

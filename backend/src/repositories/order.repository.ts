@@ -25,6 +25,9 @@ export interface CreateOrderDbInput {
   total: number;
   metodoPago: string;
   comentarios?: string;
+  codigoPromocion?: string;
+  descuento?: number;
+  puntosCanjeados?: number;
 }
 
 export interface OrderRecord {
@@ -48,6 +51,10 @@ export interface OrderRecord {
   }>;
   subtotal: number;
   costoEnvio: number;
+  codigoPromocion?: string;
+  descuento?: number;
+  puntosCanjeados?: number;
+  descuentoPuntos?: number;
   total: number;
   metodoPago: string;
   comentarios?: string;
@@ -86,7 +93,12 @@ export interface OrderRecord {
   }>;
 }
 
-const mapOrderRows = async (whereClause: string, params: unknown[]): Promise<OrderRecord[]> => {
+const mapOrderRows = async (
+  whereClause: string,
+  params: unknown[],
+  limit = 100
+): Promise<OrderRecord[]> => {
+  const limitParam = params.length + 1;
   const orderQuery = `
     SELECT
       p.id_pedido AS "idPedido",
@@ -100,6 +112,10 @@ const mapOrderRows = async (whereClause: string, params: unknown[]): Promise<Ord
       p.distrito_entrega AS "distritoEntrega",
       p.subtotal::float8 AS subtotal,
       p.costo_envio::float8 AS "costoEnvio",
+      p.codigo_promocion AS "codigoPromocion",
+      COALESCE(p.descuento, 0)::float8 AS descuento,
+      COALESCE(p.puntos_canjeados, 0)::int AS "puntosCanjeados",
+      COALESCE(p.descuento_puntos, 0)::float8 AS "descuentoPuntos",
       p.total::float8 AS total,
       p.metodo_pago AS "metodoPago",
       p.comentarios,
@@ -127,10 +143,11 @@ const mapOrderRows = async (whereClause: string, params: unknown[]): Promise<Ord
     LEFT JOIN public.usuario u_moto ON u_moto.id_usuario = p.id_motorizado
     LEFT JOIN public.comprobante comp ON comp.id_pedido = p.id_pedido
     ${whereClause}
-    ORDER BY p.fecha_hora DESC, p.id_pedido DESC;
+    ORDER BY p.fecha_hora DESC, p.id_pedido DESC
+    LIMIT $${limitParam};
   `;
 
-  const ordersRes = await pool.query(orderQuery, params);
+  const ordersRes = await pool.query(orderQuery, [...params, limit]);
   if (ordersRes.rows.length === 0) return [];
 
   const orderIds = ordersRes.rows.map((r) => r.idPedido);
@@ -212,6 +229,10 @@ const mapOrderRows = async (whereClause: string, params: unknown[]): Promise<Ord
     items: itemsByOrder.get(r.idPedido) || [],
     subtotal: Number(r.subtotal),
     costoEnvio: Number(r.costoEnvio),
+    codigoPromocion: r.codigoPromocion || undefined,
+    descuento: Number(r.descuento || 0),
+    puntosCanjeados: Number(r.puntosCanjeados || 0),
+    descuentoPuntos: Number(r.descuentoPuntos || 0),
     total: Number(r.total),
     metodoPago: r.metodoPago,
     comentarios: r.comentarios || undefined,
@@ -464,7 +485,39 @@ export const createOrderInDb = async (
     const freeThreshold = settings.freeDeliveryThreshold;
     const serverCostoEnvio =
       freeThreshold > 0 && serverSubtotal >= freeThreshold ? 0 : Number(zoneTarifa.toFixed(2));
-    const serverTotal = Number((serverSubtotal + serverCostoEnvio).toFixed(2));
+
+    const promoCodeClean = data.codigoPromocion?.trim().toUpperCase() || null;
+    const discountAmount =
+      data.descuento !== undefined && Number.isFinite(Number(data.descuento))
+        ? Math.max(0, Number(Number(data.descuento).toFixed(2)))
+        : 0;
+
+    // Canje real de puntos de fidelización (1 punto = S/ 1.00 hasta el subtotal neto)
+    const requestedPts = Math.max(0, Math.floor(Number(data.puntosCanjeados || 0)));
+    let redeemedPts = 0;
+    let pointsDiscount = 0;
+
+    if (requestedPts > 0 && data.idUsuarioCliente) {
+      const userPtsRes = await client.query<{ puntos_acumulados: number }>(
+        `SELECT COALESCE(puntos_acumulados, 0)::int AS puntos_acumulados FROM public.usuario WHERE id_usuario = $1 FOR UPDATE;`,
+        [data.idUsuarioCliente]
+      );
+      const availablePts = userPtsRes.rows[0]?.puntos_acumulados ?? 0;
+      const maxSubtotalRedeemable = Math.max(0, Math.floor(serverSubtotal - discountAmount));
+      redeemedPts = Math.min(requestedPts, availablePts, maxSubtotalRedeemable);
+      if (redeemedPts > 0) {
+        pointsDiscount = Number(redeemedPts.toFixed(2));
+        await client.query(
+          `UPDATE public.usuario SET puntos_acumulados = GREATEST(0, COALESCE(puntos_acumulados, 0) - $2) WHERE id_usuario = $1;`,
+          [data.idUsuarioCliente, redeemedPts]
+        );
+      }
+    }
+
+    const finalTotal = Math.max(
+      0,
+      Number((serverSubtotal - discountAmount - pointsDiscount + serverCostoEnvio).toFixed(2))
+    );
 
     // 4. Crear pedido con importes calculados en servidor, pago_confirmado = FALSE y SIN comprobante
     const orderInsert = await client.query<{ id_pedido: number }>(
@@ -484,9 +537,13 @@ export const createOrderInDb = async (
         total,
         metodo_pago,
         comentarios,
+        codigo_promocion,
+        descuento,
+        puntos_canjeados,
+        descuento_puntos,
         pago_confirmado
       )
-      VALUES ($1, $2, $2, $3, 'PENDIENTE', $4, $5, $6, $7, $8, $9, $10, $11, $12, FALSE)
+      VALUES ($1, $2, $2, $3, 'PENDIENTE', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, FALSE)
       RETURNING id_pedido;
       `,
       [
@@ -499,13 +556,30 @@ export const createOrderInDb = async (
         data.cliente.email || null,
         serverSubtotal,
         serverCostoEnvio,
-        serverTotal,
+        finalTotal,
         data.metodoPago,
-        data.comentarios || null
+        data.comentarios || null,
+        promoCodeClean,
+        discountAmount,
+        redeemedPts,
+        pointsDiscount
       ]
     );
 
     const idPedido = orderInsert.rows[0].id_pedido;
+
+    if (promoCodeClean) {
+      await client.query(
+        `
+        UPDATE public.promocion
+        SET
+          usos = usos + 1,
+          ingresos_recuperados = ingresos_recuperados + $2
+        WHERE UPPER(codigo) = UPPER($1);
+        `,
+        [promoCodeClean, finalTotal]
+      );
+    }
 
     // 5. Insertar detalles validados
     for (const item of resolvedItems) {
@@ -663,8 +737,12 @@ export const updateOrderStatusInDb = async (
   try {
     await client.query("BEGIN");
 
-    const currentRes = await client.query<{ estado: string }>(
-      `SELECT estado FROM public.pedido WHERE id_pedido = $1 FOR UPDATE;`,
+    const currentRes = await client.query<{
+      estado: string;
+      id_usuario_cliente: number | null;
+      puntos_canjeados: number;
+    }>(
+      `SELECT estado, id_usuario_cliente, COALESCE(puntos_canjeados, 0)::int AS puntos_canjeados FROM public.pedido WHERE id_pedido = $1 FOR UPDATE;`,
       [idPedido]
     );
 
@@ -684,6 +762,16 @@ export const updateOrderStatusInDb = async (
         `DELETE FROM public.comprobante WHERE id_pedido = $1;`,
         [idPedido]
       );
+      if (
+        estadoAnterior !== "CANCELADO" &&
+        currentRes.rows[0].id_usuario_cliente &&
+        currentRes.rows[0].puntos_canjeados > 0
+      ) {
+        await client.query(
+          `UPDATE public.usuario SET puntos_acumulados = COALESCE(puntos_acumulados, 0) + $2 WHERE id_usuario = $1;`,
+          [currentRes.rows[0].id_usuario_cliente, currentRes.rows[0].puntos_canjeados]
+        );
+      }
     } else {
       await client.query(
         `UPDATE public.pedido SET estado = $2 WHERE id_pedido = $1;`,
@@ -843,6 +931,34 @@ export const confirmOrderPaymentInDb = async (
           options?.evidenciaNombre || null
         ]
       );
+
+      // Otorgar puntos de fidelización al cliente y bono al padrino si es su primer pedido entregado
+      const idClienteUsuario = currentRes.rows[0].id_usuario_cliente;
+      if (idClienteUsuario) {
+        const earnedPoints = Math.max(1, Math.floor(total / 10));
+        await client.query(
+          `UPDATE public.usuario SET puntos_acumulados = COALESCE(puntos_acumulados, 0) + $2 WHERE id_usuario = $1;`,
+          [idClienteUsuario, earnedPoints]
+        );
+
+        const deliveredCountRes = await client.query<{ cnt: number }>(
+          `SELECT COUNT(*)::int AS cnt FROM public.pedido WHERE id_usuario_cliente = $1 AND estado = 'ENTREGADO';`,
+          [idClienteUsuario]
+        );
+        if ((deliveredCountRes.rows[0]?.cnt ?? 0) === 1) {
+          const refRes = await client.query<{ referido_por_id: number | null }>(
+            `SELECT referido_por_id FROM public.usuario WHERE id_usuario = $1 LIMIT 1;`,
+            [idClienteUsuario]
+          );
+          const referrerId = refRes.rows[0]?.referido_por_id;
+          if (referrerId) {
+            await client.query(
+              `UPDATE public.usuario SET puntos_acumulados = COALESCE(puntos_acumulados, 0) + 10 WHERE id_usuario = $1;`,
+              [referrerId]
+            );
+          }
+        }
+      }
     }
 
     await client.query("COMMIT");

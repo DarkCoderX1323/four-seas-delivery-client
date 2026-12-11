@@ -69,8 +69,8 @@ export const registerUser = async (data: RegisterUserData) => {
     throw new Error("El nombre de usuario ya está registrado");
   }
 
-  // Generar hash de contraseña
-  const passwordHash = await bcrypt.hash(data.password, 12);
+  // Generar hash de contraseña (10 rounds: rápido en concurrencia y seguro)
+  const passwordHash = await bcrypt.hash(data.password, 10);
 
   // Guardar usuario en PostgreSQL
   const newUser = await createUser({

@@ -4,6 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import { useOrders } from "../context/OrderContext";
 import { useStore } from "../context/StoreContext";
 import type { DeliveryZone } from "../context/StoreContext";
+import { trackFunnelEventApi } from "../services/analytics.service";
 
 function findMatchingZone(zones: DeliveryZone[], text?: string): DeliveryZone | undefined {
   const query = text?.trim().toLowerCase();
@@ -26,10 +27,24 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   onClose,
   onOrderCreated
 }) => {
-  const { cart, subtotal, clearCart } = useCart();
-  const { user, isAuthenticated, setIsAuthModalOpen, currentAddress } = useAuth();
+  const {
+    cart,
+    subtotal,
+    addToCart,
+    clearCart,
+    appliedPromo,
+    promoDiscount,
+    promoDetail,
+    applyPromoCode,
+    removePromo
+  } = useCart();
+  const { user, isAuthenticated, setIsAuthModalOpen, currentAddress, adjustUserPointsLocal } = useAuth();
   const { createOrder } = useOrders();
-  const { isStoreOpen, closedReason, deliveryZones, freeDeliveryThreshold } = useStore();
+  const { isStoreOpen, closedReason, deliveryZones, freeDeliveryThreshold, products } = useStore();
+  const [promoCodeInput, setPromoCodeInput] = useState("");
+  const [promoStatusMsg, setPromoStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [redeemPoints, setRedeemPoints] = useState(false);
+  const trackedCheckoutOpenRef = useRef(false);
 
   const [nombre, setNombre] = useState("");
   const [telefono, setTelefono] = useState("");
@@ -93,8 +108,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     lastAuthUserIdRef.current = currentUserId;
   }, [isOpen, isAuthenticated, user, currentAddress, activeZones]);
 
-  if (!isOpen) return null;
-
   const currentZone =
     activeZones.find((z) => z.id === effectiveZonaId) ||
     activeZones[0] || {
@@ -106,10 +119,63 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       activa: true
     };
 
+  const availablePoints = user?.puntosAcumulados ?? 0;
+  const maxRedeemablePoints = Math.min(
+    availablePoints,
+    Math.max(0, Math.floor(subtotal - promoDiscount))
+  );
+  const appliedPoints = redeemPoints ? maxRedeemablePoints : 0;
+  const pointsDiscount = Number(appliedPoints.toFixed(2));
+
   const isFreeDelivery = freeDeliveryThreshold > 0 && subtotal >= freeDeliveryThreshold;
   const costoEnvio = isFreeDelivery ? 0 : currentZone.tarifa;
-  const grandTotal = subtotal + costoEnvio;
+  const grandTotal = Math.max(
+    0,
+    Number((subtotal - promoDiscount - pointsDiscount + costoEnvio).toFixed(2))
+  );
   const isMinOrderMet = subtotal >= currentZone.pedidoMinimo;
+
+  const quickUpsellDishes = useMemo(() => {
+    if (isMinOrderMet) return [];
+    const inCartIds = new Set(cart.map((c) => c.product.idProducto));
+    return [...products]
+      .filter((p) => p.disponible && !inCartIds.has(p.idProducto))
+      .sort((a, b) => (parseFloat(a.precio) || 0) - (parseFloat(b.precio) || 0))
+      .slice(0, 3);
+  }, [isMinOrderMet, products, cart]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      trackedCheckoutOpenRef.current = false;
+      return;
+    }
+    if (!trackedCheckoutOpenRef.current && cart.length > 0) {
+      trackedCheckoutOpenRef.current = true;
+      void trackFunnelEventApi({
+        tipoEvento: "ABRIO_CHECKOUT",
+        detalle: `${cart.length} platos en carrito (${currentZone.nombre})`,
+        distrito: currentZone.nombre,
+        monto: grandTotal
+      });
+      if (!isStoreOpen) {
+        void trackFunnelEventApi({
+          tipoEvento: "FRICCION_TIENDA_PAUSA",
+          detalle: `Tienda en pausa operativa al abrir checkout`,
+          distrito: currentZone.nombre,
+          monto: grandTotal
+        });
+      } else if (!isMinOrderMet) {
+        void trackFunnelEventApi({
+          tipoEvento: "FRICCION_MINIMO",
+          detalle: `Subtotal S/ ${subtotal.toFixed(2)} debajo del mínimo S/ ${currentZone.pedidoMinimo.toFixed(2)} en ${currentZone.nombre}`,
+          distrito: currentZone.nombre,
+          monto: subtotal
+        });
+      }
+    }
+  }, [isOpen, cart.length, currentZone.nombre, currentZone.pedidoMinimo, grandTotal, isStoreOpen, isMinOrderMet, subtotal]);
+
+  if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -160,10 +226,28 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           })),
           subtotal,
           costoEnvio,
+          descuento: promoDiscount > 0 ? promoDiscount : undefined,
+          codigoPromocion: appliedPromo?.codigo,
+          puntosCanjeados: appliedPoints > 0 ? appliedPoints : undefined,
+          descuentoPuntos: pointsDiscount > 0 ? pointsDiscount : undefined,
           total: grandTotal,
           metodoPago,
           montoEfectivo: metodoPago === "EFECTIVO" ? montoEfectivo : undefined,
           comentarios: comentarios.trim() || undefined
+        });
+
+        if (appliedPoints > 0) {
+          adjustUserPointsLocal(-appliedPoints);
+          setRedeemPoints(false);
+        }
+
+        void trackFunnelEventApi({
+          tipoEvento: "COMPRA_EXITOSA",
+          detalle: `Pedido #${created.idPedido} confirmado (${currentZone.nombre})${
+            appliedPromo ? ` con promo ${appliedPromo.codigo}` : ""
+          }`,
+          distrito: currentZone.nombre,
+          monto: created.total
         });
 
         setConfirmedId(created.idPedido);
@@ -182,6 +266,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   };
 
   const handleCloseModal = () => {
+    if (!confirmedId && cart.length > 0) {
+      void trackFunnelEventApi({
+        tipoEvento: "ABANDONO_CHECKOUT",
+        detalle: !isMinOrderMet
+          ? `Abandonó checkout por pedido mínimo (S/ ${subtotal.toFixed(2)} < S/ ${currentZone.pedidoMinimo.toFixed(2)})`
+          : `Cerró checkout antes de confirmar (${cart.length} platos)`,
+        distrito: currentZone.nombre,
+        monto: grandTotal
+      });
+    }
     setConfirmedId(null);
     setConfirmedTotal(null);
     onClose();
@@ -416,6 +510,67 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   />
                 </div>
 
+                {/* Cupón / Promoción */}
+                <div className="checkout-promo-card">
+                  {appliedPromo ? (
+                    <div className="checkout-promo-active">
+                      <div>
+                        <strong>🎁 {appliedPromo.codigo}</strong>
+                        <span>{promoDetail || appliedPromo.titulo}</span>
+                      </div>
+                      <button type="button" onClick={() => removePromo()}>
+                        Quitar
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="checkout-promo-row">
+                      <input
+                        type="text"
+                        placeholder="¿Tienes cupón? Ej. TAYPA18"
+                        value={promoCodeInput}
+                        onChange={(e) => setPromoCodeInput(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await applyPromoCode(promoCodeInput);
+                          setPromoStatusMsg({ ok: res.success, text: res.message });
+                          if (res.success) setPromoCodeInput("");
+                        }}
+                      >
+                        Aplicar
+                      </button>
+                    </div>
+                  )}
+                  {promoStatusMsg && (
+                    <small className={promoStatusMsg.ok ? "promo-ok" : "promo-err"}>
+                      {promoStatusMsg.text}
+                    </small>
+                  )}
+                </div>
+
+                {/* Billetera de Puntos de Fidelidad */}
+                {availablePoints > 0 && (
+                  <label className={`checkout-points-card ${redeemPoints ? "is-checked" : ""}`}>
+                    <input
+                      type="checkbox"
+                      checked={redeemPoints}
+                      onChange={(e) => setRedeemPoints(e.target.checked)}
+                      disabled={maxRedeemablePoints <= 0}
+                    />
+                    <div className="checkout-points-info">
+                      <strong>
+                        ⭐ Billetera Four Seas: {availablePoints} puntos (= S/ {availablePoints.toFixed(2)})
+                      </strong>
+                      <small>
+                        {maxRedeemablePoints > 0
+                          ? `Canjear ${maxRedeemablePoints} punto(s) para descontar S/ ${maxRedeemablePoints.toFixed(2)} ahora`
+                          : "El subtotal ya está cubierto por otra promoción"}
+                      </small>
+                    </div>
+                  </label>
+                )}
+
                 {/* Resumen del Pedido */}
                 <div className="checkout-summary-box">
                   <div className="summary-title">Resumen del Pedido</div>
@@ -433,6 +588,18 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     <span>Subtotal:</span>
                     <span>S/ {subtotal.toFixed(2)}</span>
                   </div>
+                  {promoDiscount > 0 && (
+                    <div className="checkout-calc-row" style={{ color: "#15803d", fontWeight: 700 }}>
+                      <span>Descuento ({appliedPromo?.codigo}):</span>
+                      <span>-S/ {promoDiscount.toFixed(2)}</span>
+                    </div>
+                  )}
+                  {pointsDiscount > 0 && (
+                    <div className="checkout-calc-row" style={{ color: "#b45309", fontWeight: 700 }}>
+                      <span>Canje de puntos ({appliedPoints} pts):</span>
+                      <span>-S/ {pointsDiscount.toFixed(2)}</span>
+                    </div>
+                  )}
                   <div className="checkout-calc-row">
                     <span>Delivery ({currentZone.nombre}):</span>
                     {isFreeDelivery ? (
@@ -459,8 +626,27 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 )}
 
                 {!isMinOrderMet && (
-                  <div className="alert alert-warning" style={{ marginBottom: "1rem" }}>
-                    ⚠️ <strong>Pedido mínimo:</strong> El monto mínimo para envíos a {currentZone.nombre} es de <strong>S/ {currentZone.pedidoMinimo.toFixed(2)}</strong>. Agrega <strong>S/ {(currentZone.pedidoMinimo - subtotal).toFixed(2)}</strong> más para continuar.
+                  <div className="alert alert-warning checkout-upsell-alert" style={{ marginBottom: "1rem" }}>
+                    <div>
+                      ⚠️ <strong>Pedido mínimo:</strong> El monto mínimo para envíos a {currentZone.nombre} es de <strong>S/ {currentZone.pedidoMinimo.toFixed(2)}</strong>. Te faltan <strong>S/ {(currentZone.pedidoMinimo - subtotal).toFixed(2)}</strong>.
+                    </div>
+                    {quickUpsellDishes.length > 0 && (
+                      <div className="checkout-upsell-actions">
+                        <small>Complétalo en 1 clic:</small>
+                        <div className="cart-upsell-chips">
+                          {quickUpsellDishes.map((dish) => (
+                            <button
+                              key={dish.idProducto}
+                              type="button"
+                              className="cart-upsell-chip"
+                              onClick={() => addToCart(dish, 1)}
+                            >
+                              + {dish.nombre} (S/ {parseFloat(dish.precio).toFixed(2)})
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 

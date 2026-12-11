@@ -28,6 +28,8 @@ export interface AuthUser {
   telefono?: string;
   direccion?: string;
   distrito?: string;
+  puntosAcumulados?: number;
+  codigoReferido?: string;
   rol: UserRole;
   createdAt?: string;
   lastLoginAt?: string;
@@ -66,6 +68,7 @@ export interface AuthContextType {
     direccion?: string;
     distrito?: string;
     authProvider?: AuthProviderKind;
+    codigoReferido?: string;
   }) => Promise<{ success: boolean; message?: string }>;
   updateProfile: (data: {
     nombreCompleto: string;
@@ -74,6 +77,7 @@ export interface AuthContextType {
     direccion?: string;
     distrito?: string;
   }) => Promise<{ success: boolean; message?: string }>;
+  adjustUserPointsLocal: (deltaPoints: number) => void;
   logout: () => void;
   isAuthModalOpen: boolean;
   setIsAuthModalOpen: (open: boolean) => void;
@@ -258,6 +262,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         email: r.email || undefined,
         telefono: r.telefono || undefined,
         distrito: r.distrito || undefined,
+        puntosAcumulados: r.puntosAcumulados ?? 0,
+        codigoReferido: r.codigoReferido || undefined,
         rol: "CLIENTE",
         createdAt: r.fechaRegistro,
         lastLoginAt: r.ultimoAcceso || undefined,
@@ -337,8 +343,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     void syncPresence();
     const interval = window.setInterval(() => {
-      void syncPresence();
-    }, 15000);
+      if (document.visibilityState === "visible") {
+        void syncPresence();
+      }
+    }, 25000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void syncPresence();
+      }
+    };
 
     const handleStorageChange = (e: StorageEvent) => {
       if (e.key === ACTIVE_SESSIONS_KEY || e.key === CLIENT_ACCOUNTS_KEY) {
@@ -352,10 +366,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       writeActiveSessions(remaining);
     };
 
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("storage", handleStorageChange);
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => {
       window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("storage", handleStorageChange);
       window.removeEventListener("beforeunload", handleBeforeUnload);
     };
@@ -525,8 +541,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         const nowIso = new Date().toISOString();
         const { password: _pwd, ...safeProfile } = existingClient;
+        const fallbackRefCode = `FS-${safeProfile.nombreUsuario.replace(/[^a-z0-9]/gi, "").slice(0, 4).toUpperCase() || "CLI"}`;
         authenticatedUser = {
           ...safeProfile,
+          puntosAcumulados:
+            safeProfile.puntosAcumulados ?? (cleanId === "cliente_frecuente" ? 5 : 0),
+          codigoReferido: safeProfile.codigoReferido || fallbackRefCode,
           lastLoginAt: nowIso,
           lastSeenAt: nowIso
         };
@@ -543,6 +563,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           telefono: "999888777",
           direccion: currentAddress,
           distrito: "San Isidro",
+          puntosAcumulados: 5,
+          codigoReferido: "FS-CLI-FRE",
           createdAt: nowIso,
           lastLoginAt: nowIso,
           lastSeenAt: nowIso
@@ -576,6 +598,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     direccion?: string;
     distrito?: string;
     authProvider?: AuthProviderKind;
+    codigoReferido?: string;
   }): Promise<{ success: boolean; message?: string }> => {
     const cleanName = data.nombreCompleto.trim();
     const cleanEmail = data.email.trim().toLowerCase();
@@ -610,7 +633,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           password: data.password,
           telefono: data.telefono?.trim() || "987654321",
           direccion: data.direccion?.trim() || currentAddress,
-          distrito: data.distrito || "San Isidro"
+          distrito: data.distrito || "San Isidro",
+          codigoReferido: data.codigoReferido?.trim() || undefined
         })
       );
 
@@ -670,6 +694,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       telefono: data.telefono?.trim() || "987654321",
       direccion: data.direccion?.trim() || currentAddress,
       distrito: data.distrito || "San Isidro",
+      puntosAcumulados: data.codigoReferido?.trim() ? 5 : 0,
+      codigoReferido: `FS-${cleanUsername.replace(/[^a-z0-9]/gi, "").slice(0, 4).toUpperCase() || "USR"}`,
       rol: "CLIENTE",
       createdAt: nowIso,
       lastLoginAt: nowIso,
@@ -761,6 +787,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { success: true };
   };
 
+  const adjustUserPointsLocal = useCallback((deltaPoints: number) => {
+    setUser((prev) => {
+      if (!prev) return prev;
+      const nextPts = Math.max(0, (prev.puntosAcumulados ?? 0) + Math.trunc(deltaPoints));
+      const updated = { ...prev, puntosAcumulados: nextPts };
+      saveClientAccount(updated);
+      setRegisteredClients(readRegisteredClientsList());
+      return updated;
+    });
+  }, []);
+
   const logout = () => {
     setStoredAuthToken(null);
     setIsLiveAuthApi(false);
@@ -783,6 +820,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         login,
         register,
         updateProfile,
+        adjustUserPointsLocal,
         logout,
         isAuthModalOpen,
         setIsAuthModalOpen,

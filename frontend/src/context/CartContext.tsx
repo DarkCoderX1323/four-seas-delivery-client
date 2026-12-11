@@ -1,5 +1,13 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { Product } from "../services/product.service";
+import { trackFunnelEventApi } from "../services/analytics.service";
+import {
+  calculatePromoDiscount,
+  DEFAULT_LOCAL_PROMOS,
+  validatePromoCodeApi
+} from "../services/promo.service";
+import type { PromoCampaign } from "../services/promo.service";
+import { extractApiErrorMessage, isBackendUnavailableError } from "../services/api";
 
 export interface CartItem {
   product: Product;
@@ -18,9 +26,15 @@ export interface CartContextType {
   subtotal: number;
   isCartOpen: boolean;
   setIsCartOpen: (open: boolean) => void;
+  appliedPromo: PromoCampaign | null;
+  promoDiscount: number;
+  promoDetail: string;
+  applyPromoCode: (code: string) => Promise<{ success: boolean; message: string }>;
+  removePromo: () => void;
 }
 
 const CART_STORAGE_KEY = "four_seas_cart_v1";
+const PROMO_STORAGE_KEY = "four_seas_applied_promo_v1";
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
 
@@ -34,6 +48,15 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   });
 
+  const [appliedPromo, setAppliedPromo] = useState<PromoCampaign | null>(() => {
+    try {
+      const saved = localStorage.getItem(PROMO_STORAGE_KEY);
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
   const [isCartOpen, setIsCartOpen] = useState(false);
 
   useEffect(() => {
@@ -44,7 +67,20 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [cart]);
 
+  useEffect(() => {
+    try {
+      if (appliedPromo) {
+        localStorage.setItem(PROMO_STORAGE_KEY, JSON.stringify(appliedPromo));
+      } else {
+        localStorage.removeItem(PROMO_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [appliedPromo]);
+
   const addToCart = (product: Product, quantity = 1, notes?: string) => {
+    const wasEmpty = cart.length === 0;
     setCart((prev) => {
       const existingIndex = prev.findIndex(
         (item) => item.product.idProducto === product.idProducto
@@ -63,6 +99,13 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return [...prev, { product, quantity, notes }];
     });
+    if (wasEmpty) {
+      void trackFunnelEventApi({
+        tipoEvento: "AGREGO_CARRITO",
+        detalle: `Agregó ${product.nombre} (S/ ${product.precio})`,
+        monto: parseFloat(product.precio) || 0
+      });
+    }
     setIsCartOpen(true);
   };
 
@@ -92,6 +135,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const clearCart = () => {
     setCart([]);
+    setAppliedPromo(null);
   };
 
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
@@ -100,6 +144,54 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const priceNum = parseFloat(item.product.precio) || 0;
     return sum + priceNum * item.quantity;
   }, 0);
+
+  const { discount: promoDiscount, detail: promoDetail } = useMemo(
+    () => calculatePromoDiscount(appliedPromo, cart, subtotal),
+    [appliedPromo, cart, subtotal]
+  );
+
+  const applyPromoCode = useCallback(
+    async (rawCode: string): Promise<{ success: boolean; message: string }> => {
+      const clean = rawCode.trim().toUpperCase();
+      if (!clean) {
+        return { success: false, message: "Ingresa un código promocional (ej. TAYPA18)." };
+      }
+
+      try {
+        const promo = await validatePromoCodeApi(clean);
+        setAppliedPromo(promo);
+        void trackFunnelEventApi({
+          tipoEvento: "CANJE_PROMO",
+          detalle: `Aplicó promoción ${promo.codigo}: ${promo.titulo}`,
+          monto: subtotal
+        });
+        return { success: true, message: `🎁 Promoción activada: ${promo.titulo}` };
+      } catch (err) {
+        if (!isBackendUnavailableError(err)) {
+          return {
+            success: false,
+            message: extractApiErrorMessage(err, "Código promocional no válido o inactivo.")
+          };
+        }
+        const localMatch = DEFAULT_LOCAL_PROMOS.find(
+          (p) => p.codigo.toUpperCase() === clean && p.activa
+        );
+        if (!localMatch) {
+          return {
+            success: false,
+            message: "Código promocional no encontrado."
+          };
+        }
+        setAppliedPromo(localMatch);
+        return { success: true, message: `🎁 Promoción activada: ${localMatch.titulo}` };
+      }
+    },
+    [subtotal]
+  );
+
+  const removePromo = useCallback(() => {
+    setAppliedPromo(null);
+  }, []);
 
   return (
     <CartContext.Provider
@@ -114,6 +206,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         subtotal,
         isCartOpen,
         setIsCartOpen,
+        appliedPromo,
+        promoDiscount,
+        promoDetail,
+        applyPromoCode,
+        removePromo
       }}
     >
       {children}

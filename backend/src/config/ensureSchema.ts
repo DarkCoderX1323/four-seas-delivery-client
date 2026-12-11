@@ -336,6 +336,104 @@ async function applySchemaAndSeed(): Promise<void> {
     "historial.chk_anterior"
   );
 
+  // 7. Embudo en vivo, sesiones de visitantes, promociones y fidelización (migración 005)
+  await safeQuery(
+    `
+    CREATE TABLE IF NOT EXISTS public.sesion_visita (
+      session_id VARCHAR(100) PRIMARY KEY,
+      id_usuario BIGINT REFERENCES public.usuario(id_usuario) ON DELETE SET NULL,
+      nombre_visitante VARCHAR(120) NOT NULL DEFAULT 'Visitante Anónimo',
+      rol VARCHAR(30) NOT NULL DEFAULT 'VISITANTE',
+      etapa_actual VARCHAR(40) NOT NULL DEFAULT 'CARTA',
+      items_carrito INTEGER NOT NULL DEFAULT 0,
+      monto_carrito NUMERIC(10,2) NOT NULL DEFAULT 0,
+      distrito VARCHAR(100),
+      ultima_actividad TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      fecha_inicio TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_sesion_visita_actividad
+      ON public.sesion_visita(ultima_actividad);
+    `,
+    "sesion_visita.table"
+  );
+
+  await safeQuery(
+    `
+    CREATE TABLE IF NOT EXISTS public.evento_embudo (
+      id_evento BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+      session_id VARCHAR(100) NOT NULL,
+      id_usuario BIGINT,
+      tipo_evento VARCHAR(50) NOT NULL,
+      detalle TEXT,
+      distrito VARCHAR(100),
+      monto NUMERIC(10,2),
+      fecha_hora TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_evento_embudo_fecha
+      ON public.evento_embudo(fecha_hora);
+    CREATE INDEX IF NOT EXISTS idx_evento_embudo_tipo
+      ON public.evento_embudo(tipo_evento);
+    `,
+    "evento_embudo.table"
+  );
+
+  await safeQuery(
+    `
+    CREATE TABLE IF NOT EXISTS public.promocion (
+      id_promocion BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+      codigo VARCHAR(40) NOT NULL UNIQUE,
+      titulo VARCHAR(150) NOT NULL,
+      tipo VARCHAR(30) NOT NULL DEFAULT 'DESCUENTO_FIJO',
+      nombre_plato VARCHAR(150),
+      valor NUMERIC(10,2) NOT NULL,
+      publico_objetivo VARCHAR(40) NOT NULL DEFAULT 'TODOS',
+      activa BOOLEAN NOT NULL DEFAULT TRUE,
+      usos INTEGER NOT NULL DEFAULT 0,
+      ingresos_recuperados NUMERIC(10,2) NOT NULL DEFAULT 0,
+      fecha_creacion TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    `,
+    "promocion.table"
+  );
+
+  await safeQuery(
+    `
+    ALTER TABLE public.usuario
+      ADD COLUMN IF NOT EXISTS puntos_acumulados INTEGER NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS codigo_referido VARCHAR(30),
+      ADD COLUMN IF NOT EXISTS referido_por_id BIGINT;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_usuario_codigo_referido
+      ON public.usuario(UPPER(codigo_referido)) WHERE codigo_referido IS NOT NULL;
+    UPDATE public.usuario
+      SET codigo_referido = 'FS-' || id_usuario || '-' || UPPER(SUBSTRING(REGEXP_REPLACE(nombre_usuario, '[^a-zA-Z0-9]', '', 'g'), 1, 3))
+      WHERE codigo_referido IS NULL;
+    `,
+    "usuario.loyalty_columns"
+  );
+
+  await safeQuery(
+    `
+    ALTER TABLE public.pedido
+      ADD COLUMN IF NOT EXISTS codigo_promocion VARCHAR(40),
+      ADD COLUMN IF NOT EXISTS descuento NUMERIC(10,2) NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS puntos_canjeados INTEGER NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS descuento_puntos NUMERIC(10,2) NOT NULL DEFAULT 0;
+    `,
+    "pedido.promo_columns"
+  );
+
+  // Promociones iniciales listas para campañas WhatsApp
+  await safeQuery(
+    `
+    INSERT INTO public.promocion (codigo, titulo, tipo, nombre_plato, valor, publico_objetivo, activa)
+    VALUES
+      ('TAYPA18', 'Oferta Reactivación: Taypa de S/ 22 a S/ 18', 'PLATO_PRECIO', 'Taypa', 18.00, 'INACTIVOS', TRUE),
+      ('VUELVE5', 'Bono S/ 5.00 para tu próximo pedido', 'DESCUENTO_FIJO', NULL, 5.00, 'NUNCA_PIDIERON', TRUE)
+    ON CONFLICT (codigo) DO NOTHING;
+    `,
+    "promocion.seed"
+  );
+
   // 7. Sembrar cuentas iniciales por rol sin depender de ON CONFLICT
   const defaultHash = await bcrypt.hash("12345678", 10);
   const seedAccounts = [
@@ -418,6 +516,20 @@ async function applySchemaAndSeed(): Promise<void> {
           [acc.nombreUsuario, acc.nombreCompleto, acc.email, acc.rol, defaultHash]
         );
         userId = inserted.rows[0]?.id_usuario ?? null;
+      } else if (acc.nombreUsuario === "admin") {
+        // Garantizar que el acceso rápido de Administrador ('admin') funcione con 12345678
+        await pool.query(
+          `
+          UPDATE public.usuario
+          SET
+            password_hash = $2,
+            rol = 'ADMINISTRADOR',
+            activo = TRUE,
+            email = COALESCE(email, $3)
+          WHERE id_usuario = $1;
+          `,
+          [userId, defaultHash, acc.email]
+        );
       }
 
       if (acc.rol === "CLIENTE" && userId) {
