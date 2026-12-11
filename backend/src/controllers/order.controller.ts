@@ -1,6 +1,7 @@
 import { Response } from "express";
 import { AuthenticatedRequest } from "../middleware/auth.middleware";
 import {
+  assignOrderRider,
   changeOrderStatus,
   confirmAndSendReceiptEmail,
   confirmDeliveryAndPayment,
@@ -84,7 +85,14 @@ export const createOrderController = async (
     if (
       message.includes("obligatorios") ||
       message.includes("al menos un plato") ||
-      message.includes("Producto no encontrado")
+      message.includes("Producto no encontrado") ||
+      message.includes("pedido mínimo") ||
+      message.includes("zona de entrega") ||
+      message.includes("no tiene cobertura") ||
+      message.includes("no está disponible") ||
+      message.includes("pausa operativa") ||
+      message.includes("Cantidad inválida") ||
+      message.includes("Precio inválido")
     ) {
       return res.status(400).json({ status: "error", message });
     }
@@ -254,19 +262,67 @@ export const sendReceiptEmailController = async (
 
     return res.status(200).json({
       status: "success",
-      message: `Boleta enviada al correo ${emailDestino.trim().toLowerCase()}`,
+      message: `Comprobante interno registrado para envío al correo ${emailDestino.trim().toLowerCase()}`,
       data: result.order
     });
   } catch (error) {
     const message =
-      error instanceof Error ? error.message : "No se pudo enviar la boleta";
+      error instanceof Error ? error.message : "No se pudo registrar el comprobante";
     if (message.includes("no es válido") || message.includes("no entregado")) {
       return res.status(400).json({ status: "error", message });
     }
     console.error("Error sending receipt email:", error);
     return res.status(500).json({
       status: "error",
-      message: "No se pudo enviar la boleta al correo"
+      message: "No se pudo registrar el comprobante para correo"
+    });
+  }
+};
+
+export const assignOrderRiderController = async (
+  req: AuthenticatedRequest,
+  res: Response
+) => {
+  try {
+    if (!req.authUser) {
+      return res.status(401).json({ status: "error", message: "No autenticado" });
+    }
+    const idPedido = Number(req.params.id);
+    if (!Number.isInteger(idPedido) || idPedido <= 0) {
+      return res.status(400).json({ status: "error", message: "ID de pedido inválido" });
+    }
+
+    const { idMotorizado, motorizadoNombre } = req.body || {};
+    const parsedRiderId =
+      idMotorizado !== undefined && idMotorizado !== null && idMotorizado !== ""
+        ? Number(idMotorizado)
+        : undefined;
+
+    const updated = await assignOrderRider(idPedido, req.authUser, {
+      idMotorizado: parsedRiderId,
+      motorizadoNombre:
+        typeof motorizadoNombre === "string" ? motorizadoNombre : undefined
+    });
+
+    if (!updated) {
+      return res.status(404).json({ status: "error", message: "Pedido no encontrado" });
+    }
+
+    return res.status(200).json({ status: "success", data: updated });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "No se pudo asignar el motorizado";
+    if (
+      message.includes("especificar") ||
+      message.includes("no existe") ||
+      message.includes("No se puede asignar")
+    ) {
+      return res.status(400).json({ status: "error", message });
+    }
+    console.error("Error assigning rider:", error);
+    return res.status(500).json({
+      status: "error",
+      message: "No se pudo asignar el motorizado"
     });
   }
 };

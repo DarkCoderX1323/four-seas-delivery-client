@@ -3,9 +3,11 @@ import bcrypt from "bcryptjs";
 
 import {
   createUser,
+  findActiveRiders,
   findAllUsers,
   findUserById,
-  findUserByUsername
+  findUserByUsername,
+  updateUserInDb
 } from "../repositories/user.repository";
 
 const VALID_ROLES = [
@@ -25,6 +27,11 @@ export interface RegisterUserData {
 // Obtener todos los usuarios
 export const getUsers = async () => {
   return await findAllUsers();
+};
+
+// Obtener motorizados activos para despacho
+export const getActiveRiders = async () => {
+  return await findActiveRiders();
 };
 
 // Obtener un usuario por su identificador
@@ -74,4 +81,41 @@ export const registerUser = async (data: RegisterUserData) => {
   });
 
   return newUser;
+};
+
+export interface UpdateUserInput {
+  nombreCompleto?: string;
+  rol?: string;
+  activo?: boolean;
+  password?: string;
+}
+
+export const updateUserAccount = async (id: number, data: UpdateUserInput) => {
+  const nombreCompleto = data.nombreCompleto?.trim();
+  if (data.nombreCompleto !== undefined && !nombreCompleto) {
+    throw new Error("El nombre completo no puede estar vacío");
+  }
+
+  let rol: string | undefined;
+  if (data.rol !== undefined) {
+    rol = data.rol.toUpperCase();
+    if (!VALID_ROLES.includes(rol)) {
+      throw new Error("El rol especificado no es válido");
+    }
+  }
+
+  let passwordHash: string | undefined;
+  if (data.password !== undefined && data.password.length > 0) {
+    if (data.password.length < 8) {
+      throw new Error("La contraseña debe tener al menos 8 caracteres");
+    }
+    passwordHash = await bcrypt.hash(data.password, 12);
+  }
+
+  return await updateUserInDb(id, {
+    nombreCompleto,
+    rol,
+    activo: data.activo,
+    passwordHash
+  });
 };

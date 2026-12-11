@@ -83,11 +83,11 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
             </div>
           </div>
           <div style={{ padding: "1.5rem", textAlign: "center" }}>
-            <h3 style={{ marginBottom: "0.5rem" }}>Boleta de Venta no disponible</h3>
+            <h3 style={{ marginBottom: "0.5rem" }}>Comprobante Interno no disponible</h3>
             <p style={{ color: "var(--gray-600)", margin: 0 }}>
               {order.estado === "NO_ENTREGADO" || order.estado === "CANCELADO"
-                ? `El pedido #${order.idPedido} figura como ${order.estado.replace(/_/g, " ")} y no tuvo cobro confirmado. No corresponde emitir Boleta de Venta Electrónica.`
-                : `El pedido #${order.idPedido} aún no tiene entrega ni pago confirmado. La Boleta Electrónica se emitirá al confirmar el cobro.`}
+                ? `El pedido #${order.idPedido} figura como ${order.estado.replace(/_/g, " ")} y no tuvo cobro confirmado. No corresponde emitir Comprobante Interno de Control.`
+                : `El pedido #${order.idPedido} aún no tiene entrega ni pago confirmado. El Comprobante Interno se emitirá al confirmar el cobro.`}
             </p>
           </div>
         </div>
@@ -117,11 +117,11 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
       <div className="receipt-modal-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="receipt-modal-actions-bar no-print">
           <div className="actions-left">
-            <span className="receipt-badge-status">✅ Comprobante Oficial Electrónico</span>
+            <span className="receipt-badge-status">✅ Comprobante Interno de Control</span>
           </div>
           <div className="actions-right">
             <button className="btn-print-receipt" onClick={handlePrint}>
-              🖨️ Imprimir Ticket / Boleta
+              🖨️ Imprimir Comprobante
             </button>
             <button className="btn-close-receipt" onClick={onClose}>
               ✕ Cerrar
@@ -165,9 +165,9 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
 
           <div className="ticket-dashed-divider" />
 
-          {/* Cuadro de Boleta Electrónica */}
+          {/* Cuadro de Comprobante Interno */}
           <div className="ticket-box-document">
-            <h3 className="ticket-doc-type">BOLETA DE VENTA ELECTRÓNICA</h3>
+            <h3 className="ticket-doc-type">COMPROBANTE INTERNO DE CONTROL</h3>
             <p className="ticket-doc-number">{comprobanteId}</p>
           </div>
 
@@ -300,8 +300,8 @@ export const PaymentReceiptModal: React.FC<PaymentReceiptModalProps> = ({
             </div>
 
             <p className="ticket-legal-text">
-              Representación impresa de la BOLETA DE VENTA ELECTRÓNICA.
-              Consulte su validez en www.sunat.gob.pe
+              Documento interno de control de pedido delivery.
+              No sustituye a un comprobante tributario emitido ante SUNAT.
             </p>
 
             <div className="ticket-thanks">

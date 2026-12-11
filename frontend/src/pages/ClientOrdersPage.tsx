@@ -445,7 +445,7 @@ export const ClientOrdersPage: React.FC<ClientOrdersPageProps> = ({
                         </div>
                       ) : (
                         <div className="email-pending-badge">
-                          <strong>📧 Envía o reenvía tu Boleta Electrónica a tu correo</strong>
+                          <strong>📧 Envía o reenvía tu Comprobante Interno a tu correo</strong>
                         </div>
                       )}
 
@@ -464,8 +464,8 @@ export const ClientOrdersPage: React.FC<ClientOrdersPageProps> = ({
                         />
                         <button type="submit" className="btn-resend-boleta">
                           {!selectedOrder.clienteConfirmadoPago
-                            ? "✅ Confirmar Pago y Enviar Boleta"
-                            : "📨 Reenviar Boleta al Correo"}
+                            ? "✅ Confirmar Pago y Registrar Envío"
+                            : "📨 Reenviar Comprobante al Correo"}
                         </button>
                       </form>
 
@@ -486,7 +486,7 @@ export const ClientOrdersPage: React.FC<ClientOrdersPageProps> = ({
                         className="btn-open-ticket"
                         onClick={() => setIsReceiptModalOpen(true)}
                       >
-                        🧾 Ver Boleta Electrónica
+                        🧾 Ver Comprobante Interno
                       </button>
                       <button
                         className="print-ticket-btn"
@@ -497,15 +497,15 @@ export const ClientOrdersPage: React.FC<ClientOrdersPageProps> = ({
                           }, 200);
                         }}
                       >
-                        🖨️ Imprimir Boleta
+                        🖨️ Imprimir Comprobante
                       </button>
                     </div>
                   </>
                 ) : (
                   <div className="receipt-unissued-notice">
                     {selectedOrder.estado === "NO_ENTREGADO" || selectedOrder.estado === "CANCELADO"
-                      ? "🚫 No se emitió Boleta de Venta Electrónica porque el pedido no fue entregado ni pagado."
-                      : "⏳ La Boleta de Venta Electrónica se emitirá y enviará a tu correo al confirmarse la entrega y el pago."}
+                      ? "🚫 No se emitió Comprobante Interno porque el pedido no fue entregado ni pagado."
+                      : "⏳ El Comprobante Interno se emitirá al confirmarse la entrega y el pago."}
                   </div>
                 )}
               </div>

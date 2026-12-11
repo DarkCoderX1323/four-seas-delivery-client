@@ -8,6 +8,15 @@ import {
 } from "../services/product.service";
 import { getCategories } from "../services/category.service";
 import { MOCK_PRODUCTS, MOCK_CATEGORIES } from "../services/mockData";
+import { getStoredAuthToken } from "../services/api";
+import {
+  createZoneApi,
+  deleteZoneApi,
+  getZonesAndSettingsApi,
+  resetZonesApi,
+  updateStoreSettingsApi,
+  updateZoneApi
+} from "../services/zone.service";
 
 export interface DeliveryZone {
   id: string;
@@ -134,6 +143,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const setFreeDeliveryThreshold = (amount: number) => {
     setFreeDeliveryThresholdState(amount);
     localStorage.setItem(STORE_FREE_DELIVERY_KEY, amount.toString());
+    if (getStoredAuthToken()) {
+      void updateStoreSettingsApi({ freeDeliveryThreshold: amount }).catch(() => {
+        // Respaldo local ya guardado
+      });
+    }
   };
 
   const saveZones = (zones: DeliveryZone[]) => {
@@ -144,31 +158,70 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const updateZoneTarifa = (id: string, tarifa: number) => {
     const updated = deliveryZones.map((z) => (z.id === id ? { ...z, tarifa } : z));
     saveZones(updated);
+    if (getStoredAuthToken() && /^\d+$/.test(id)) {
+      void updateZoneApi(id, { tarifa }).catch(() => {});
+    }
   };
 
   const updateZoneDetails = (zone: DeliveryZone) => {
     const updated = deliveryZones.map((z) => (z.id === zone.id ? zone : z));
     saveZones(updated);
+    if (getStoredAuthToken() && /^\d+$/.test(zone.id)) {
+      void updateZoneApi(zone.id, {
+        nombre: zone.nombre,
+        tarifa: zone.tarifa,
+        tiempoEstimado: zone.tiempoEstimado,
+        pedidoMinimo: zone.pedidoMinimo,
+        activa: zone.activa
+      }).catch(() => {});
+    }
   };
 
   const toggleZoneActive = (id: string) => {
+    const target = deliveryZones.find((z) => z.id === id);
     const updated = deliveryZones.map((z) => (z.id === id ? { ...z, activa: !z.activa } : z));
     saveZones(updated);
+    if (target && getStoredAuthToken() && /^\d+$/.test(id)) {
+      void updateZoneApi(id, { activa: !target.activa }).catch(() => {});
+    }
   };
 
   const addDeliveryZone = (newZone: Omit<DeliveryZone, "id">) => {
-    const id = Date.now().toString();
-    const created: DeliveryZone = { ...newZone, id };
+    const tempId = Date.now().toString();
+    const created: DeliveryZone = { ...newZone, id: tempId };
     saveZones([...deliveryZones, created]);
+    if (getStoredAuthToken()) {
+      void createZoneApi(newZone)
+        .then((remote) => {
+          setDeliveryZones((prev) => {
+            const next = prev.map((z) => (z.id === tempId ? remote : z));
+            localStorage.setItem(STORE_ZONES_KEY, JSON.stringify(next));
+            return next;
+          });
+        })
+        .catch(() => {});
+    }
   };
 
   const deleteDeliveryZone = (id: string) => {
     const updated = deliveryZones.filter((z) => z.id !== id);
     saveZones(updated);
+    if (getStoredAuthToken() && /^\d+$/.test(id)) {
+      void deleteZoneApi(id).catch(() => {});
+    }
   };
 
   const resetDefaultZones = () => {
     saveZones(DEFAULT_ZONES);
+    if (getStoredAuthToken()) {
+      void resetZonesApi()
+        .then((remoteZones) => {
+          if (Array.isArray(remoteZones) && remoteZones.length > 0) {
+            saveZones(remoteZones);
+          }
+        })
+        .catch(() => {});
+    }
   };
 
   const mergeCatalogWithLocalOverrides = (
@@ -221,6 +274,30 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } finally {
       setLoading(false);
     }
+
+    try {
+      const zonePayload = await getZonesAndSettingsApi();
+      if (Array.isArray(zonePayload.zones) && zonePayload.zones.length > 0) {
+        saveZones(zonePayload.zones);
+      }
+      if (typeof zonePayload.freeDeliveryThreshold === "number") {
+        setFreeDeliveryThresholdState(zonePayload.freeDeliveryThreshold);
+        localStorage.setItem(
+          STORE_FREE_DELIVERY_KEY,
+          zonePayload.freeDeliveryThreshold.toString()
+        );
+      }
+      if (typeof zonePayload.isStoreOpen === "boolean") {
+        setIsStoreOpen(zonePayload.isStoreOpen);
+        localStorage.setItem(STORE_OPEN_KEY, JSON.stringify(zonePayload.isStoreOpen));
+      }
+      if (typeof zonePayload.closedReason === "string") {
+        setClosedReasonState(zonePayload.closedReason);
+        localStorage.setItem(STORE_REASON_KEY, zonePayload.closedReason);
+      }
+    } catch {
+      // Mantener configuración local si /api/zones no está disponible
+    }
   };
 
   useEffect(() => {
@@ -231,6 +308,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setIsStoreOpen((prev) => {
       const next = forceState !== undefined ? forceState : !prev;
       localStorage.setItem(STORE_OPEN_KEY, JSON.stringify(next));
+      if (getStoredAuthToken()) {
+        void updateStoreSettingsApi({ isStoreOpen: next }).catch(() => {});
+      }
       return next;
     });
   };
@@ -238,6 +318,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const setClosedReason = (reason: string) => {
     setClosedReasonState(reason);
     localStorage.setItem(STORE_REASON_KEY, reason);
+    if (getStoredAuthToken()) {
+      void updateStoreSettingsApi({ closedReason: reason }).catch(() => {});
+    }
   };
 
   const saveStockMap = (updatedProducts: Product[]) => {

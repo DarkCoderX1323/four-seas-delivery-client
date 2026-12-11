@@ -32,6 +32,24 @@ export const findAllUsers = async (): Promise<User[]> => {
   return result.rows;
 };
 
+export const findActiveRiders = async (): Promise<User[]> => {
+  const query = `
+    SELECT
+      id_usuario AS "idUsuario",
+      nombre_usuario AS "nombreUsuario",
+      nombre_completo AS "nombreCompleto",
+      rol,
+      activo
+    FROM public.usuario
+    WHERE rol = 'MOTORIZADO'
+      AND activo = TRUE
+    ORDER BY id_usuario;
+  `;
+
+  const result = await pool.query<User>(query);
+  return result.rows;
+};
+
 export const findUserById = async (
   id: number
 ): Promise<User | null> => {
@@ -94,4 +112,42 @@ export const createUser = async (
   ]);
 
   return result.rows[0];
+};
+
+export interface UpdateUserDbData {
+  nombreCompleto?: string;
+  rol?: string;
+  activo?: boolean;
+  passwordHash?: string;
+}
+
+export const updateUserInDb = async (
+  id: number,
+  data: UpdateUserDbData
+): Promise<User | null> => {
+  const query = `
+    UPDATE public.usuario
+    SET
+      nombre_completo = COALESCE($2, nombre_completo),
+      rol = COALESCE($3, rol),
+      activo = COALESCE($4, activo),
+      password_hash = COALESCE($5, password_hash)
+    WHERE id_usuario = $1
+    RETURNING
+      id_usuario AS "idUsuario",
+      nombre_usuario AS "nombreUsuario",
+      nombre_completo AS "nombreCompleto",
+      rol,
+      activo;
+  `;
+
+  const result = await pool.query<User>(query, [
+    id,
+    data.nombreCompleto ?? null,
+    data.rol ?? null,
+    data.activo ?? null,
+    data.passwordHash ?? null
+  ]);
+
+  return result.rows[0] ?? null;
 };

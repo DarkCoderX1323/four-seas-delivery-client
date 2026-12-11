@@ -1,10 +1,29 @@
 
 import { Request, Response } from "express";
 import {
+  getActiveRiders,
   getUsers,
   getUser,
-  registerUser
+  registerUser,
+  updateUserAccount
 } from "../services/user.service";
+
+export const listRidersController = async (_req: Request, res: Response) => {
+  try {
+    const riders = await getActiveRiders();
+    return res.status(200).json({
+      status: "success",
+      total: riders.length,
+      data: riders
+    });
+  } catch (error) {
+    console.error("Error listing riders:", error);
+    return res.status(500).json({
+      status: "error",
+      message: "No se pudieron consultar los motorizados disponibles"
+    });
+  }
+};
 
 export const listUsers = async (_req: Request, res: Response) => {
   try {
@@ -118,6 +137,56 @@ export const createUserController = async (
     return res.status(500).json({
       status: "error",
       message: "No se pudo registrar el usuario"
+    });
+  }
+};
+
+export const updateUserController = async (req: Request, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({
+        status: "error",
+        message: "El identificador no es válido"
+      });
+    }
+
+    const { nombreCompleto, rol, activo, password } = req.body || {};
+    const updated = await updateUserAccount(id, {
+      nombreCompleto: typeof nombreCompleto === "string" ? nombreCompleto : undefined,
+      rol: typeof rol === "string" ? rol : undefined,
+      activo: typeof activo === "boolean" ? activo : undefined,
+      password: typeof password === "string" ? password : undefined
+    });
+
+    if (!updated) {
+      return res.status(404).json({
+        status: "error",
+        message: "Usuario no encontrado"
+      });
+    }
+
+    return res.status(200).json({
+      status: "success",
+      message: "Usuario actualizado correctamente",
+      data: updated
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "No se pudo actualizar el usuario";
+
+    if (
+      message.includes("vacío") ||
+      message.includes("no es válido") ||
+      message.includes("8 caracteres")
+    ) {
+      return res.status(400).json({ status: "error", message });
+    }
+
+    console.error("Error updating user:", error);
+    return res.status(500).json({
+      status: "error",
+      message: "No se pudo actualizar el usuario"
     });
   }
 };

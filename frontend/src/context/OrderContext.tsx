@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { getStoredAuthToken, isBackendUnavailableError } from "../services/api";
 import {
+  assignOrderRiderApi,
   confirmOrderPaymentApi,
   createOrderApi,
   getOrdersApi,
@@ -80,6 +81,7 @@ export interface Order {
   comentarios?: string;
   estado: OrderStatus;
   fechaHora: string;
+  idMotorizado?: string;
   motorizadoAsignado?: string;
   pagoConfirmado: boolean;
   pagoConfirmadoPor?: string;
@@ -156,7 +158,12 @@ interface OrderContextType {
     usuario: string,
     data: { motivo: string; detalle: string; evidenciaFoto?: string; evidenciaNombre?: string }
   ) => void;
-  assignMotorizado: (idPedido: number, motorizadoNombre: string, usuario: string) => void;
+  assignMotorizado: (
+    idPedido: number,
+    motorizadoNombre: string,
+    usuario: string,
+    idMotorizado?: string | number
+  ) => void;
   getOrderById: (idPedido: number) => Order | undefined;
   activeOrderId: number | null;
   setActiveOrderId: (id: number | null) => void;
@@ -624,7 +631,24 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
   };
 
-  const assignMotorizado = (idPedido: number, motorizadoNombre: string, usuario: string) => {
+  const assignMotorizado = (
+    idPedido: number,
+    motorizadoNombre: string,
+    usuario: string,
+    idMotorizado?: string | number
+  ) => {
+    const token = getStoredAuthToken();
+    if (token) {
+      void assignOrderRiderApi(idPedido, {
+        idMotorizado,
+        motorizadoNombre
+      })
+        .then(replaceOrderInState)
+        .catch(() => {
+          // Respaldo optimista local
+        });
+    }
+
     const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
     setOrders((prev) =>
@@ -633,6 +657,7 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
         return {
           ...order,
+          idMotorizado: idMotorizado ? String(idMotorizado) : order.idMotorizado,
           motorizadoAsignado: motorizadoNombre,
           historialEstados: [
             ...order.historialEstados,
@@ -640,7 +665,7 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               estado: order.estado,
               fechaHora: nowStr,
               usuario,
-              nota: `Motorizado asignado manualmente: ${motorizadoNombre}`
+              nota: `Motorizado asignado: ${motorizadoNombre}`
             }
           ]
         };

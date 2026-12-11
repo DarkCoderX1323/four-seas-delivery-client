@@ -95,13 +95,25 @@ CREATE TABLE zona_delivery (
     id_zona BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     nombre VARCHAR(100) NOT NULL UNIQUE,
     tarifa NUMERIC(10,2) NOT NULL,
+    tiempo_estimado VARCHAR(60) NOT NULL DEFAULT '30 - 45 min',
+    pedido_minimo NUMERIC(10,2) NOT NULL DEFAULT 20.00,
     activa BOOLEAN NOT NULL DEFAULT TRUE,
 
     CONSTRAINT chk_zona_tarifa
         CHECK (tarifa >= 0),
 
+    CONSTRAINT chk_zona_pedido_minimo
+        CHECK (pedido_minimo >= 0),
+
     CONSTRAINT chk_zona_nombre
         CHECK (LENGTH(TRIM(nombre)) > 0)
+);
+
+-- 5B. CONFIGURACIÓN OPERATIVA DE TIENDA
+CREATE TABLE configuracion_tienda (
+    clave VARCHAR(60) PRIMARY KEY,
+    valor TEXT NOT NULL,
+    actualizado_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 -- 6. PEDIDOS

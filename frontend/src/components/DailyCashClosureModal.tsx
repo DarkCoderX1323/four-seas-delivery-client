@@ -326,7 +326,7 @@ export const DailyCashClosureModal: React.FC<DailyCashClosureModalProps> = ({
             {/* Desglose Tributario y de Operación */}
             <div className="tax-breakdown-row">
               <div className="breakdown-card">
-                <h5>📋 Desglose Fiscal SUNAT</h5>
+                <h5>📋 Desglose Referencial (Base / IGV 18%)</h5>
                 <div className="breakdown-line">
                   <span>Operaciones Gravadas (Base 18%):</span>
                   <strong>S/ {baseGravada.toFixed(2)}</strong>
@@ -481,7 +481,7 @@ export const DailyCashClosureModal: React.FC<DailyCashClosureModalProps> = ({
                 <div className="thermal-legal">RUC: 20525050891</div>
                 <div className="thermal-address">Av. Aviación N.° 3124, San Borja, Lima</div>
                 <div className="thermal-divider-double">================================</div>
-                <div className="thermal-doc-title">REPORTE Z - CIERRE DE CAJA DIARIO</div>
+                <div className="thermal-doc-title">REPORTE Z INTERNO - CIERRE DE CAJA</div>
                 <div className="thermal-doc-number">{serieCierre}</div>
                 <div className="thermal-divider-double">================================</div>
               </div>
@@ -523,7 +523,7 @@ export const DailyCashClosureModal: React.FC<DailyCashClosureModalProps> = ({
               </div>
 
               <div className="thermal-items-section">
-                <div className="thermal-section-title">DESGLOSE FISCAL SUNAT:</div>
+                <div className="thermal-section-title">DESGLOSE REFERENCIAL (IGV 18%):</div>
                 <div className="thermal-data-row">
                   <span>OP. GRAVADA (BASE):</span>
                   <span>S/ {baseGravada.toFixed(2)}</span>
@@ -572,7 +572,7 @@ export const DailyCashClosureModal: React.FC<DailyCashClosureModalProps> = ({
               </div>
 
               <div className="thermal-footer">
-                <div>*** REPORTE Z DE CIERRE FISCAL ***</div>
+                <div>*** REPORTE Z INTERNO DE CIERRE ***</div>
                 <div>FOUR SEAS INTERNATIONAL HOUSE S.A.C.</div>
                 <div>四海酒家 · SISTEMA DE GESTIÓN DELIVERY</div>
               </div>

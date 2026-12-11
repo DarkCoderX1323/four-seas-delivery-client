@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { requireAuth, requireRole } from "../middleware/auth.middleware";
 import {
+  assignOrderRiderController,
   confirmOrderPaymentController,
   createOrderController,
   getOrderByIdController,
@@ -15,6 +16,13 @@ const router = Router();
 router.get("/", requireAuth, listOrdersController);
 router.get("/:id", requireAuth, getOrderByIdController);
 router.post("/", requireAuth, createOrderController);
+
+router.patch(
+  "/:id/assign-rider",
+  requireAuth,
+  requireRole("ADMINISTRADOR", "RECEPCION"),
+  assignOrderRiderController
+);
 
 router.patch(
   "/:id/status",

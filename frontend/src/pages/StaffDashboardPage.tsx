@@ -1,7 +1,11 @@
-import React, { useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo } from "react";
 import { useOrders, isOrderPaidAndDelivered } from "../context/OrderContext";
 import type { Order, OrderStatus } from "../context/OrderContext";
 import { useAuth } from "../context/AuthContext";
+import { getActiveRiders } from "../services/user.service";
+import type { User } from "../services/user.service";
+import { MOCK_USERS } from "../services/mockData";
+import { getStoredAuthToken } from "../services/api";
 import { DailyCashClosureModal } from "../components/DailyCashClosureModal";
 import { StockManagementModal } from "../components/StockManagementModal";
 import { DeliveryZonesModal } from "../components/DeliveryZonesModal";
@@ -49,8 +53,31 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
   const [auditStatusFilter, setAuditStatusFilter] = useState<"TODOS" | OrderStatus>("TODOS");
   const [auditPaymentFilter, setAuditPaymentFilter] = useState<"TODOS" | "EFECTIVO" | "DIGITAL" | "TARJETA">("TODOS");
 
-  const [selectedMotorizado, setSelectedMotorizado] = useState("Pedro Quispe (Moto 02)");
+  const [selectedRidersByOrder, setSelectedRidersByOrder] = useState<Record<number, string>>({});
+  const [availableRiders, setAvailableRiders] = useState<User[]>(() =>
+    MOCK_USERS.filter((u) => u.rol === "MOTORIZADO" && u.activo)
+  );
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    const token = getStoredAuthToken();
+    if (!isAuthenticated || !user || !token) return;
+    if (user.rol !== "ADMINISTRADOR" && user.rol !== "RECEPCION") return;
+
+    let cancelled = false;
+    getActiveRiders()
+      .then((riders) => {
+        if (!cancelled && Array.isArray(riders) && riders.length > 0) {
+          setAvailableRiders(riders);
+        }
+      })
+      .catch(() => {
+        // Mantener respaldo local si no hay conexión con backend
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, user]);
 
   // Filtrado reactivo de pedidos para la tabla de auditoría del Administrador
   const filteredAuditOrders = useMemo(() => {
@@ -81,12 +108,6 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
     setActionFeedback(msg);
     setTimeout(() => setActionFeedback(null), 3000);
   };
-
-  const MOTORIZADOS_FLOTA = [
-    "Pedro Quispe (Moto 02)",
-    "Juan Carlos Rojas (Moto 05)",
-    "Luis Mendoza (Moto 07)"
-  ];
 
   // 1. Verificación: Si no ha iniciado sesión, bloquear acceso
   if (!isAuthenticated || !user) {
@@ -216,7 +237,7 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
               <div className="brand-details">
                 <div className="brand-title-line">
                   <h2>FOUR SEAS INTERNATIONAL HOUSE</h2>
-                  <span className="hq-tag">SEDE CENTRAL SAN MIGUEL</span>
+                  <span className="hq-tag">SEDE CENTRAL SAN BORJA</span>
                 </div>
                 <p className="command-meta">
                   Panel Operativo Central · Operador: <strong>{user.nombreCompleto}</strong> (
@@ -793,13 +814,13 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
                                 type="button"
                                 className="btn-audit-receipt"
                                 onClick={() => setSelectedOrderForReceipt(o)}
-                                title="Previsualizar e imprimir Boleta de Venta Electrónica oficial"
+                                title="Previsualizar e imprimir Comprobante Interno de Control"
                               >
-                                🧾 Boleta
+                                🧾 Comprobante
                               </button>
                             ) : o.estado === "NO_ENTREGADO" || o.estado === "CANCELADO" ? (
-                              <span className="receipt-void-tag" title="No se emite boleta por pedido no cobrado">
-                                🚫 Sin boleta
+                              <span className="receipt-void-tag" title="No se emite comprobante por pedido no cobrado">
+                                🚫 Sin comprobante
                               </span>
                             ) : (
                               <span className="receipt-pending-tag" title="Se emitirá al confirmar entrega y pago">
@@ -820,7 +841,7 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
                 Mostrando <strong>{filteredAuditOrders.length}</strong> de <strong>{orders.length}</strong> pedidos registrados
               </span>
               <span className="sunat-legal-tag">
-                ✓ Validado con RUC 20601234567 · SUNAT Facturación Electrónica
+                ✓ RUC 20525050891 · Comprobante Interno de Control (No tributario SUNAT)
               </span>
             </div>
           </div>
@@ -917,28 +938,58 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
                       <label>🥡 ¡Cocina ya preparó este pedido! Asigna el motorizado para salida:</label>
                       <div className="assign-row">
                         <select
-                          value={order.motorizadoAsignado || selectedMotorizado}
-                          onChange={(e) => setSelectedMotorizado(e.target.value)}
+                          value={
+                            selectedRidersByOrder[order.idPedido] ||
+                            order.idMotorizado ||
+                            availableRiders[0]?.idUsuario ||
+                            ""
+                          }
+                          onChange={(e) =>
+                            setSelectedRidersByOrder((prev) => ({
+                              ...prev,
+                              [order.idPedido]: e.target.value
+                            }))
+                          }
                         >
-                          {MOTORIZADOS_FLOTA.map((m) => (
-                            <option key={m} value={m}>{m}</option>
+                          {availableRiders.map((m) => (
+                            <option key={m.idUsuario} value={m.idUsuario}>
+                              {m.nombreCompleto} (@{m.nombreUsuario})
+                            </option>
                           ))}
                         </select>
                         <button
                           className="btn-action-primary"
                           onClick={() => {
+                            const selectedId =
+                              selectedRidersByOrder[order.idPedido] ||
+                              order.idMotorizado ||
+                              availableRiders[0]?.idUsuario;
+                            const chosenRider =
+                              availableRiders.find((r) => r.idUsuario === selectedId) ||
+                              availableRiders[0];
+                            if (!chosenRider) {
+                              triggerFeedback("⚠️ No hay motorizados activos disponibles.");
+                              return;
+                            }
                             const agentName = `${user.nombreCompleto} (Recepción)`;
-                            assignMotorizado(order.idPedido, selectedMotorizado, agentName);
+                            assignMotorizado(
+                              order.idPedido,
+                              chosenRider.nombreCompleto,
+                              agentName,
+                              chosenRider.idUsuario
+                            );
                             updateOrderStatus(
                               order.idPedido,
                               "EN_CAMINO",
                               agentName,
-                              `Despachado manualmente con ${selectedMotorizado}`
+                              `Despachado con ${chosenRider.nombreCompleto}`
                             );
-                            triggerFeedback(`🛵 Pedido #${order.idPedido} despachado en ruta con ${selectedMotorizado}`);
+                            triggerFeedback(
+                              `🛵 Pedido #${order.idPedido} asignado y despachado con ${chosenRider.nombreCompleto}`
+                            );
                           }}
                         >
-                          🛵 Despachar
+                          🛵 Asignar y Despachar
                         </button>
                       </div>
                     </div>

@@ -27,6 +27,8 @@ interface BackendOrderRecord {
   comentarios?: string;
   estado: string;
   fechaHora: string;
+  idMotorizado?: string | null;
+  motorizadoAsignado?: string;
   pagoConfirmado: boolean;
   pagoConfirmadoPor?: string;
   fechaPagoConfirmado?: string;
@@ -92,6 +94,8 @@ export function mapBackendOrderToFrontend(record: BackendOrderRecord): Order {
     comentarios: record.comentarios,
     estado: record.estado as OrderStatus,
     fechaHora: formatBackendTime(record.fechaHora),
+    idMotorizado: record.idMotorizado ? String(record.idMotorizado) : undefined,
+    motorizadoAsignado: record.motorizadoAsignado || undefined,
     pagoConfirmado: Boolean(record.pagoConfirmado),
     pagoConfirmadoPor: record.pagoConfirmadoPor,
     fechaPagoConfirmado: record.fechaPagoConfirmado
@@ -153,6 +157,17 @@ export const createOrderApi = async (payload: {
   comentarios?: string;
 }): Promise<Order> => {
   const response = await api.post<{ data: BackendOrderRecord }>("/api/orders", payload);
+  return mapBackendOrderToFrontend(response.data.data);
+};
+
+export const assignOrderRiderApi = async (
+  idPedido: number,
+  payload: { idMotorizado?: string | number; motorizadoNombre?: string }
+): Promise<Order> => {
+  const response = await api.patch<{ data: BackendOrderRecord }>(
+    `/api/orders/${idPedido}/assign-rider`,
+    payload
+  );
   return mapBackendOrderToFrontend(response.data.data);
 };
 

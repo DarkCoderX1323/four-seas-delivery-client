@@ -128,6 +128,61 @@ async function applySchemaAndSeed(): Promise<void> {
     "producto.columns"
   );
 
+  // 3B. Zonas de delivery y configuración de tienda (migración 005)
+  await safeQuery(
+    `
+    ALTER TABLE public.zona_delivery
+      ADD COLUMN IF NOT EXISTS tiempo_estimado VARCHAR(60) NOT NULL DEFAULT '30 - 45 min',
+      ADD COLUMN IF NOT EXISTS pedido_minimo NUMERIC(10,2) NOT NULL DEFAULT 20.00;
+    `,
+    "zona_delivery.columns"
+  );
+
+  await safeQuery(
+    `
+    CREATE TABLE IF NOT EXISTS public.configuracion_tienda (
+      clave VARCHAR(60) PRIMARY KEY,
+      valor TEXT NOT NULL,
+      actualizado_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    `,
+    "configuracion_tienda.table"
+  );
+
+  await safeQuery(
+    `
+    INSERT INTO public.configuracion_tienda (clave, valor)
+    VALUES
+      ('free_delivery_threshold', '80'),
+      ('is_store_open', 'true'),
+      ('closed_reason', 'Cocina en pausa operativa por alta demanda de pedidos. Reanudamos la atención en breve.')
+    ON CONFLICT (clave) DO NOTHING;
+    `,
+    "configuracion_tienda.seed"
+  );
+
+  await safeQuery(
+    `
+    INSERT INTO public.zona_delivery (nombre, tarifa, tiempo_estimado, pedido_minimo, activa)
+    SELECT v.nombre, v.tarifa, v.tiempo_estimado, v.pedido_minimo, TRUE
+    FROM (
+      VALUES
+        ('San Borja (Sede Principal)', 4.00::NUMERIC(10,2), '25 - 35 min', 20.00::NUMERIC(10,2)),
+        ('Surquillo', 5.00::NUMERIC(10,2), '25 - 35 min', 25.00::NUMERIC(10,2)),
+        ('San Isidro', 5.50::NUMERIC(10,2), '30 - 40 min', 25.00::NUMERIC(10,2)),
+        ('Miraflores', 5.50::NUMERIC(10,2), '30 - 45 min', 30.00::NUMERIC(10,2)),
+        ('Santiago de Surco', 6.00::NUMERIC(10,2), '35 - 45 min', 30.00::NUMERIC(10,2)),
+        ('La Victoria', 5.50::NUMERIC(10,2), '30 - 45 min', 25.00::NUMERIC(10,2)),
+        ('Lince', 6.00::NUMERIC(10,2), '35 - 50 min', 30.00::NUMERIC(10,2)),
+        ('Jesús María', 6.50::NUMERIC(10,2), '40 - 50 min', 35.00::NUMERIC(10,2)),
+        ('Magdalena del Mar', 7.00::NUMERIC(10,2), '40 - 55 min', 35.00::NUMERIC(10,2)),
+        ('San Miguel', 7.50::NUMERIC(10,2), '45 - 60 min', 40.00::NUMERIC(10,2))
+    ) AS v(nombre, tarifa, tiempo_estimado, pedido_minimo)
+    WHERE NOT EXISTS (SELECT 1 FROM public.zona_delivery);
+    `,
+    "zona_delivery.seed"
+  );
+
   // 4. Pedido
   await safeQuery(
     `

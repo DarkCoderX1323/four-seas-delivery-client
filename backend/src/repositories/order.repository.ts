@@ -1,4 +1,5 @@
 import pool from "../config/database";
+import { getStoreSettingsFromDb } from "./zone.repository";
 
 export interface DbOrderItemInput {
   idProducto?: string | number;
@@ -52,6 +53,8 @@ export interface OrderRecord {
   comentarios?: string;
   estado: string;
   fechaHora: string;
+  idMotorizado?: string | null;
+  motorizadoAsignado?: string;
   pagoConfirmado: boolean;
   pagoConfirmadoPor?: string;
   fechaPagoConfirmado?: string;
@@ -102,6 +105,8 @@ const mapOrderRows = async (whereClause: string, params: unknown[]): Promise<Ord
       p.comentarios,
       p.estado,
       p.fecha_hora AS "fechaHora",
+      p.id_motorizado AS "idMotorizado",
+      u_moto.nombre_completo AS "motorizadoAsignado",
       p.pago_confirmado AS "pagoConfirmado",
       p.pago_confirmado_por AS "pagoConfirmadoPor",
       p.fecha_pago_confirmado AS "fechaPagoConfirmado",
@@ -119,6 +124,7 @@ const mapOrderRows = async (whereClause: string, params: unknown[]): Promise<Ord
     FROM public.pedido p
     JOIN public.cliente c ON c.id_cliente = p.id_cliente
     LEFT JOIN public.usuario u_cli ON u_cli.id_usuario = p.id_usuario_cliente
+    LEFT JOIN public.usuario u_moto ON u_moto.id_usuario = p.id_motorizado
     LEFT JOIN public.comprobante comp ON comp.id_pedido = p.id_pedido
     ${whereClause}
     ORDER BY p.fecha_hora DESC, p.id_pedido DESC;
@@ -211,6 +217,8 @@ const mapOrderRows = async (whereClause: string, params: unknown[]): Promise<Ord
     comentarios: r.comentarios || undefined,
     estado: r.estado,
     fechaHora: new Date(r.fechaHora).toISOString(),
+    idMotorizado: r.idMotorizado ? String(r.idMotorizado) : null,
+    motorizadoAsignado: r.motorizadoAsignado || undefined,
     pagoConfirmado: Boolean(r.pagoConfirmado),
     pagoConfirmadoPor: r.pagoConfirmadoPor || undefined,
     fechaPagoConfirmado: r.fechaPagoConfirmado
@@ -240,7 +248,7 @@ const mapOrderRows = async (whereClause: string, params: unknown[]): Promise<Ord
             fechaHora: r.boletaFechaEnvio
               ? new Date(r.boletaFechaEnvio).toISOString()
               : "",
-            asunto: `Boleta Electrónica ${r.serieComprobante} - Four Seas`,
+            asunto: `Comprobante Interno ${r.serieComprobante} - Four Seas`,
             reenvios: Number(r.boletaReenvios || 1)
           }
         : undefined,
@@ -271,6 +279,11 @@ export const createOrderInDb = async (
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+
+    const settings = await getStoreSettingsFromDb();
+    if (!settings.isStoreOpen) {
+      throw new Error(`El restaurante está en pausa operativa: ${settings.closedReason}`);
+    }
 
     // 1. Obtener o registrar ficha de cliente vinculada a la cuenta
     let idCliente: number;
@@ -311,29 +324,149 @@ export const createOrderInDb = async (
       idCliente = insertedClient.rows[0].id_cliente;
     }
 
-    // 2. Resolver zona de delivery
-    let idZona: number;
-    const zoneMatch = await client.query<{ id_zona: number }>(
-      `SELECT id_zona FROM public.zona_delivery WHERE LOWER(nombre) = LOWER($1) LIMIT 1;`,
-      [data.cliente.distrito]
+    // 2. Resolver zona de delivery desde configuración persistida
+    const zoneMatch = await client.query<{
+      id_zona: number;
+      nombre: string;
+      tarifa: number;
+      pedido_minimo: number;
+      activa: boolean;
+    }>(
+      `
+      SELECT
+        id_zona,
+        nombre,
+        tarifa::float8 AS tarifa,
+        COALESCE(pedido_minimo, 20)::float8 AS pedido_minimo,
+        activa
+      FROM public.zona_delivery
+      WHERE LOWER(nombre) = LOWER($1)
+         OR LOWER(REGEXP_REPLACE(nombre, '\\s*\\(.*?\\)', '', 'g')) = LOWER(REGEXP_REPLACE($1, '\\s*\\(.*?\\)', '', 'g'))
+      ORDER BY id_zona ASC
+      LIMIT 1;
+      `,
+      [data.cliente.distrito.trim()]
     );
 
+    let idZona: number;
+    let zoneName = data.cliente.distrito.trim();
+    let zoneTarifa = 0;
+    let zonePedidoMinimo = 0;
+
     if (zoneMatch.rows[0]) {
-      idZona = zoneMatch.rows[0].id_zona;
+      const z = zoneMatch.rows[0];
+      if (!z.activa) {
+        throw new Error(`La zona de entrega "${z.nombre}" no tiene cobertura activa en este momento`);
+      }
+      idZona = z.id_zona;
+      zoneName = z.nombre;
+      zoneTarifa = Number(z.tarifa);
+      zonePedidoMinimo = Number(z.pedido_minimo);
     } else {
-      const zoneInsert = await client.query<{ id_zona: number }>(
-        `
-        INSERT INTO public.zona_delivery (nombre, tarifa, activa)
-        VALUES ($1, $2, TRUE)
-        ON CONFLICT (nombre) DO UPDATE SET nombre = EXCLUDED.nombre
-        RETURNING id_zona;
-        `,
-        [data.cliente.distrito, data.costoEnvio]
-      );
-      idZona = zoneInsert.rows[0].id_zona;
+      throw new Error(`La zona de entrega "${data.cliente.distrito}" no está configurada o habilitada`);
     }
 
-    // 3. Crear pedido con pago_confirmado = FALSE y SIN comprobante emitido aún
+    // 3. Resolver productos y calcular subtotal real en servidor
+    const resolvedItems: Array<{
+      idProducto: number;
+      cantidad: number;
+      precioUnitario: number;
+      itemSubtotal: number;
+      observaciones: string | null;
+    }> = [];
+
+    let serverSubtotal = 0;
+
+    for (const item of data.items) {
+      if (!Number.isInteger(item.cantidad) || item.cantidad <= 0) {
+        throw new Error(`Cantidad inválida para el plato "${item.nombre}"`);
+      }
+
+      let resolvedProd: { id_producto: number; precio: number; disponible: boolean; nombre: string } | null = null;
+
+      if (item.idProducto && /^\d+$/.test(String(item.idProducto))) {
+        const prodCheck = await client.query<{
+          id_producto: number;
+          precio: number;
+          disponible: boolean;
+          nombre: string;
+        }>(
+          `SELECT id_producto, precio::float8 AS precio, disponible, nombre FROM public.producto WHERE id_producto = $1 LIMIT 1;`,
+          [Number(item.idProducto)]
+        );
+        if (prodCheck.rows[0]) resolvedProd = prodCheck.rows[0];
+      }
+
+      if (!resolvedProd) {
+        const prodByName = await client.query<{
+          id_producto: number;
+          precio: number;
+          disponible: boolean;
+          nombre: string;
+        }>(
+          `SELECT id_producto, precio::float8 AS precio, disponible, nombre FROM public.producto WHERE LOWER(nombre) = LOWER($1) LIMIT 1;`,
+          [item.nombre]
+        );
+        if (prodByName.rows[0]) resolvedProd = prodByName.rows[0];
+      }
+
+      let idProducto: number;
+      let unitPrice: number;
+
+      if (resolvedProd) {
+        if (!resolvedProd.disponible) {
+          throw new Error(`El plato "${resolvedProd.nombre}" no está disponible en este momento`);
+        }
+        idProducto = resolvedProd.id_producto;
+        unitPrice = Number(resolvedProd.precio);
+      } else {
+        const fallbackPrice = Number(item.precio);
+        if (!Number.isFinite(fallbackPrice) || fallbackPrice < 0) {
+          throw new Error(`Precio inválido para el plato "${item.nombre}"`);
+        }
+        const catRes = await client.query<{ id_categoria: number }>(
+          `
+          INSERT INTO public.categoria (nombre)
+          VALUES ('Platos a la Carta')
+          ON CONFLICT (nombre) DO UPDATE SET nombre = EXCLUDED.nombre
+          RETURNING id_categoria;
+          `
+        );
+        const prodInsert = await client.query<{ id_producto: number }>(
+          `
+          INSERT INTO public.producto (id_categoria, nombre, precio, disponible)
+          VALUES ($1, $2, $3, TRUE)
+          RETURNING id_producto;
+          `,
+          [catRes.rows[0].id_categoria, item.nombre, fallbackPrice]
+        );
+        idProducto = prodInsert.rows[0].id_producto;
+        unitPrice = fallbackPrice;
+      }
+
+      const itemSubtotal = Number((item.cantidad * unitPrice).toFixed(2));
+      serverSubtotal = Number((serverSubtotal + itemSubtotal).toFixed(2));
+      resolvedItems.push({
+        idProducto,
+        cantidad: item.cantidad,
+        precioUnitario: unitPrice,
+        itemSubtotal,
+        observaciones: item.observaciones || null
+      });
+    }
+
+    if (serverSubtotal < zonePedidoMinimo) {
+      throw new Error(
+        `El pedido mínimo para envíos a ${zoneName} es de S/ ${zonePedidoMinimo.toFixed(2)}`
+      );
+    }
+
+    const freeThreshold = settings.freeDeliveryThreshold;
+    const serverCostoEnvio =
+      freeThreshold > 0 && serverSubtotal >= freeThreshold ? 0 : Number(zoneTarifa.toFixed(2));
+    const serverTotal = Number((serverSubtotal + serverCostoEnvio).toFixed(2));
+
+    // 4. Crear pedido con importes calculados en servidor, pago_confirmado = FALSE y SIN comprobante
     const orderInsert = await client.query<{ id_pedido: number }>(
       `
       INSERT INTO public.pedido (
@@ -362,11 +495,11 @@ export const createOrderInDb = async (
         idZona,
         data.cliente.direccion,
         data.cliente.referencia || null,
-        data.cliente.distrito,
+        zoneName,
         data.cliente.email || null,
-        data.subtotal,
-        data.costoEnvio,
-        data.total,
+        serverSubtotal,
+        serverCostoEnvio,
+        serverTotal,
         data.metodoPago,
         data.comentarios || null
       ]
@@ -374,46 +507,8 @@ export const createOrderInDb = async (
 
     const idPedido = orderInsert.rows[0].id_pedido;
 
-    // 4. Insertar detalles
-    for (const item of data.items) {
-      let idProducto: number | null = null;
-      if (item.idProducto && /^\d+$/.test(String(item.idProducto))) {
-        const prodCheck = await client.query<{ id_producto: number }>(
-          `SELECT id_producto FROM public.producto WHERE id_producto = $1 LIMIT 1;`,
-          [Number(item.idProducto)]
-        );
-        if (prodCheck.rows[0]) idProducto = prodCheck.rows[0].id_producto;
-      }
-      if (!idProducto) {
-        const prodByName = await client.query<{ id_producto: number }>(
-          `SELECT id_producto FROM public.producto WHERE LOWER(nombre) = LOWER($1) LIMIT 1;`,
-          [item.nombre]
-        );
-        if (prodByName.rows[0]) idProducto = prodByName.rows[0].id_producto;
-      }
-
-      if (!idProducto) {
-        // Si el plato proviene del catálogo local/demo, registrarlo automáticamente en catálogo DB
-        const catRes = await client.query<{ id_categoria: number }>(
-          `
-          INSERT INTO public.categoria (nombre)
-          VALUES ('Platos a la Carta')
-          ON CONFLICT (nombre) DO UPDATE SET nombre = EXCLUDED.nombre
-          RETURNING id_categoria;
-          `
-        );
-        const prodInsert = await client.query<{ id_producto: number }>(
-          `
-          INSERT INTO public.producto (id_categoria, nombre, precio, disponible)
-          VALUES ($1, $2, $3, TRUE)
-          RETURNING id_producto;
-          `,
-          [catRes.rows[0].id_categoria, item.nombre, item.precio]
-        );
-        idProducto = prodInsert.rows[0].id_producto;
-      }
-
-      const itemSubtotal = Number((item.cantidad * item.precio).toFixed(2));
+    // 5. Insertar detalles validados
+    for (const item of resolvedItems) {
       await client.query(
         `
         INSERT INTO public.detalle_pedido (
@@ -428,16 +523,16 @@ export const createOrderInDb = async (
         `,
         [
           idPedido,
-          idProducto,
+          item.idProducto,
           item.cantidad,
-          item.precio,
-          itemSubtotal,
-          item.observaciones || null
+          item.precioUnitario,
+          item.itemSubtotal,
+          item.observaciones
         ]
       );
     }
 
-    // 5. Registrar historial inicial
+    // 6. Registrar historial inicial
     await client.query(
       `
       INSERT INTO public.pedido_estado_historial (
@@ -459,6 +554,97 @@ export const createOrderInDb = async (
       throw new Error("No se pudo recuperar el pedido creado");
     }
     return created;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
+export const assignRiderInDb = async (
+  idPedido: number,
+  idUsuarioActor: number,
+  actorName: string,
+  options: { idMotorizado?: number; motorizadoNombre?: string }
+): Promise<OrderRecord | null> => {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    const orderRes = await client.query<{ estado: string }>(
+      `SELECT estado FROM public.pedido WHERE id_pedido = $1 FOR UPDATE;`,
+      [idPedido]
+    );
+
+    if (!orderRes.rows[0]) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+
+    const currentEstado = orderRes.rows[0].estado;
+    if (currentEstado === "CANCELADO" || currentEstado === "ENTREGADO" || currentEstado === "NO_ENTREGADO") {
+      throw new Error(`No se puede asignar motorizado a un pedido en estado ${currentEstado}`);
+    }
+
+    let riderRow: { id_usuario: number; nombre_completo: string } | undefined;
+
+    if (options.idMotorizado && Number.isInteger(options.idMotorizado) && options.idMotorizado > 0) {
+      const res = await client.query<{ id_usuario: number; nombre_completo: string }>(
+        `SELECT id_usuario, nombre_completo FROM public.usuario WHERE id_usuario = $1 AND rol = 'MOTORIZADO' AND activo = TRUE LIMIT 1;`,
+        [options.idMotorizado]
+      );
+      riderRow = res.rows[0];
+    } else if (options.motorizadoNombre?.trim()) {
+      const cleanName = options.motorizadoNombre.replace(/\s*\(.*?\)/g, "").trim();
+      const res = await client.query<{ id_usuario: number; nombre_completo: string }>(
+        `
+        SELECT id_usuario, nombre_completo
+        FROM public.usuario
+        WHERE rol = 'MOTORIZADO'
+          AND activo = TRUE
+          AND (
+            LOWER(nombre_completo) = LOWER($1)
+            OR LOWER(nombre_usuario) = LOWER($1)
+          )
+        LIMIT 1;
+        `,
+        [cleanName]
+      );
+      riderRow = res.rows[0];
+    }
+
+    if (!riderRow) {
+      throw new Error("El motorizado seleccionado no existe o no está activo");
+    }
+
+    await client.query(
+      `UPDATE public.pedido SET id_motorizado = $2 WHERE id_pedido = $1;`,
+      [idPedido, riderRow.id_usuario]
+    );
+
+    // estado_anterior es NULL para cumplir chk_historial_cambio cuando el estado no cambia
+    await client.query(
+      `
+      INSERT INTO public.pedido_estado_historial (
+        id_pedido,
+        id_usuario,
+        estado_anterior,
+        estado_nuevo,
+        nota
+      )
+      VALUES ($1, $2, NULL, $3, $4);
+      `,
+      [
+        idPedido,
+        idUsuarioActor,
+        currentEstado,
+        `Motorizado asignado: ${riderRow.nombre_completo} (por ${actorName})`
+      ]
+    );
+
+    await client.query("COMMIT");
+    return await findOrderById(idPedido);
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;

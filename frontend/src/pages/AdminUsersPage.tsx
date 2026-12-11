@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { getUsers, registerUser } from "../services/user.service";
+import { getUsers, registerUser, updateUserApi } from "../services/user.service";
 import type { User } from "../services/user.service";
 import { MOCK_USERS } from "../services/mockData";
 import { ClientTraceabilityPanel } from "../components/ClientTraceabilityPanel";
@@ -104,6 +104,61 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleRoleChange = async (targetUser: User, nextRol: string) => {
+    setFormError(null);
+    setFormSuccess(null);
+    if (isLiveApi) {
+      try {
+        const updated = await updateUserApi(targetUser.idUsuario, { rol: nextRol });
+        setUsers((prev) =>
+          prev.map((u) => (u.idUsuario === targetUser.idUsuario ? updated : u))
+        );
+        setFormSuccess(`Rol de "${targetUser.nombreUsuario}" actualizado a ${nextRol}.`);
+      } catch (err: unknown) {
+        const msg =
+          (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+          "No se pudo actualizar el rol.";
+        setFormError(msg);
+      }
+      return;
+    }
+    setUsers((prev) =>
+      prev.map((u) => (u.idUsuario === targetUser.idUsuario ? { ...u, rol: nextRol } : u))
+    );
+    setFormSuccess(`[Modo Local] Rol de "${targetUser.nombreUsuario}" actualizado a ${nextRol}.`);
+  };
+
+  const handleToggleActive = async (targetUser: User) => {
+    setFormError(null);
+    setFormSuccess(null);
+    const nextActivo = !targetUser.activo;
+    if (isLiveApi) {
+      try {
+        const updated = await updateUserApi(targetUser.idUsuario, { activo: nextActivo });
+        setUsers((prev) =>
+          prev.map((u) => (u.idUsuario === targetUser.idUsuario ? updated : u))
+        );
+        setFormSuccess(
+          `Usuario "${targetUser.nombreUsuario}" ${nextActivo ? "activado" : "desactivado"}.`
+        );
+      } catch (err: unknown) {
+        const msg =
+          (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+          "No se pudo cambiar el estado del usuario.";
+        setFormError(msg);
+      }
+      return;
+    }
+    setUsers((prev) =>
+      prev.map((u) =>
+        u.idUsuario === targetUser.idUsuario ? { ...u, activo: nextActivo } : u
+      )
+    );
+    setFormSuccess(
+      `[Modo Local] Usuario "${targetUser.nombreUsuario}" ${nextActivo ? "activado" : "desactivado"}.`
+    );
   };
 
   const getRoleBadgeClass = (role: string) => {
@@ -267,6 +322,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
                     <th>Nombre Completo</th>
                     <th>Rol</th>
                     <th>Estado</th>
+                    <th>Acciones</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -278,14 +334,32 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({
                       </td>
                       <td>{u.nombreCompleto}</td>
                       <td>
-                        <span className={`role-badge ${getRoleBadgeClass(u.rol)}`}>
-                          {u.rol}
-                        </span>
+                        <select
+                          aria-label={`Rol de ${u.nombreUsuario}`}
+                          className={`role-badge ${getRoleBadgeClass(u.rol)}`}
+                          value={u.rol}
+                          onChange={(e) => void handleRoleChange(u, e.target.value)}
+                          style={{ border: "none", cursor: "pointer" }}
+                        >
+                          <option value="ADMINISTRADOR">ADMINISTRADOR</option>
+                          <option value="RECEPCION">RECEPCION</option>
+                          <option value="COCINA">COCINA</option>
+                          <option value="MOTORIZADO">MOTORIZADO</option>
+                        </select>
                       </td>
                       <td>
                         <span className={u.activo ? "status-dot-active" : "status-dot-inactive"}>
                           {u.activo ? "● Activo" : "○ Inactivo"}
                         </span>
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="refresh-btn"
+                          onClick={() => void handleToggleActive(u)}
+                        >
+                          {u.activo ? "Desactivar" : "Activar"}
+                        </button>
                       </td>
                     </tr>
                   ))}
