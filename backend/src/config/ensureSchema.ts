@@ -434,6 +434,139 @@ async function applySchemaAndSeed(): Promise<void> {
     "promocion.seed"
   );
 
+  // 8. Monitoreo de Eventos TI, Incidentes y Backups (migración 007)
+  await safeQuery(
+    `
+    CREATE TABLE IF NOT EXISTS public.evento_sistema (
+      id_evento_sistema BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+      nivel VARCHAR(15) NOT NULL DEFAULT 'INFO',
+      componente VARCHAR(40) NOT NULL DEFAULT 'API',
+      codigo_evento VARCHAR(60) NOT NULL,
+      ruta VARCHAR(200),
+      metodo VARCHAR(12),
+      estado_http INTEGER,
+      latencia_ms INTEGER,
+      mensaje TEXT NOT NULL,
+      detalle_json TEXT,
+      fecha_hora TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_evento_sistema_fecha ON public.evento_sistema(fecha_hora DESC);
+    CREATE INDEX IF NOT EXISTS idx_evento_sistema_nivel ON public.evento_sistema(nivel);
+    `,
+    "evento_sistema.table"
+  );
+
+  await safeQuery(
+    `
+    CREATE TABLE IF NOT EXISTS public.incidente_operativo (
+      id_incidente BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+      codigo VARCHAR(24) NOT NULL UNIQUE,
+      titulo VARCHAR(180) NOT NULL,
+      descripcion TEXT NOT NULL,
+      categoria VARCHAR(40) NOT NULL DEFAULT 'APLICACION',
+      prioridad VARCHAR(24) NOT NULL DEFAULT 'P3_MEDIA',
+      estado VARCHAR(24) NOT NULL DEFAULT 'ABIERTO',
+      responsable VARCHAR(120) NOT NULL DEFAULT 'Soporte N1 Four Seas',
+      nivel_escalamiento VARCHAR(30) NOT NULL DEFAULT 'N1_SOPORTE',
+      sla_minutos INTEGER NOT NULL DEFAULT 240,
+      reportado_por VARCHAR(120) NOT NULL DEFAULT 'Administrador General',
+      resolucion TEXT,
+      evidencia_texto TEXT,
+      fecha_creacion TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      fecha_actualizacion TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      fecha_resolucion TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS idx_incidente_estado ON public.incidente_operativo(estado);
+    `,
+    "incidente_operativo.table"
+  );
+
+  await safeQuery(
+    `
+    CREATE TABLE IF NOT EXISTS public.registro_backup (
+      id_backup BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+      tipo VARCHAR(32) NOT NULL DEFAULT 'BACKUP_COMPLETO',
+      estado VARCHAR(20) NOT NULL DEFAULT 'EXITOSO',
+      archivo_respaldo VARCHAR(200) NOT NULL,
+      tamano_kb NUMERIC(10,2) NOT NULL DEFAULT 0,
+      duracion_ms INTEGER NOT NULL DEFAULT 0,
+      rpo_objetivo VARCHAR(40) NOT NULL DEFAULT '24 horas (diario)',
+      rto_real_seg NUMERIC(10,2) NOT NULL DEFAULT 0,
+      tablas_verificadas INTEGER NOT NULL DEFAULT 0,
+      ejecutado_por VARCHAR(120) NOT NULL DEFAULT 'Sistema',
+      observaciones TEXT,
+      fecha_ejecucion TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_registro_backup_fecha ON public.registro_backup(fecha_ejecucion DESC);
+    `,
+    "registro_backup.table"
+  );
+
+  // Sembrar línea base de incidentes históricos reales del proyecto si la tabla está vacía
+  await safeQuery(
+    `
+    INSERT INTO public.incidente_operativo (
+      codigo, titulo, descripcion, categoria, prioridad, estado, responsable,
+      nivel_escalamiento, sla_minutos, reportado_por, resolucion, evidencia_texto,
+      fecha_resolucion
+    )
+    SELECT * FROM (
+      VALUES
+        (
+          'INC-0001',
+          'Error 404 al recargar subrutas SPA en Vercel',
+          'Al recargar directamente /admin o /cliente/pedidos en producción Vercel devolvía 404 por falta de regla rewrite.',
+          'INFRAESTRUCTURA',
+          'P2_ALTA',
+          'CERRADO',
+          'Ingeniería Frontend (N2)',
+          'N2_BACKEND',
+          60,
+          'Administrador General',
+          'Se configuró frontend/vercel.json con rewrite SPA excluyendo /api/*.',
+          'Commit 44e2031 verificado con HTTP 200 en producción.',
+          CURRENT_TIMESTAMP - INTERVAL '4 days'
+        ),
+        (
+          'INC-0002',
+          'Rechazo SSL y bloqueo de arranque al conectar PostgreSQL cloud',
+          'El backend en Render requería soporte de DATABASE_URL con SSL y ejecución idempotente de migraciones al iniciar.',
+          'BASE_DE_DATOS',
+          'P1_CRITICA',
+          'CERRADO',
+          'Administrador de BD (N3)',
+          'N3_INFRA_DB',
+          15,
+          'Operador Técnico',
+          'Se actualizó database.ts para DATABASE_URL + SSL y ensureSchema.ts con sincronización automática por petición.',
+          'Commits cc2d8ce y 2b58f97; /api/health retorna 200 healthy.',
+          CURRENT_TIMESTAMP - INTERVAL '3 days'
+        ),
+        (
+          'INC-0003',
+          'Acceso administrador unificado y consistencia RBAC',
+          'Validación estricta de endpoints de zonas, usuarios y asignación de motorizados según rol autenticado.',
+          'SEGURIDAD',
+          'P2_ALTA',
+          'RESUELTO',
+          'Equipo Backend (N2)',
+          'N2_BACKEND',
+          60,
+          'Administrador General',
+          'Protección con requireAuth/requireRole verificada en 5 pruebas unitarias automatizadas.',
+          'Commit 824a148 y suite backend/tests/business-rules.test.ts (5/5 pass).',
+          CURRENT_TIMESTAMP - INTERVAL '1 day'
+        )
+    ) AS seed(
+      codigo, titulo, descripcion, categoria, prioridad, estado, responsable,
+      nivel_escalamiento, sla_minutos, reportado_por, resolucion, evidencia_texto,
+      fecha_resolucion
+    )
+    WHERE NOT EXISTS (SELECT 1 FROM public.incidente_operativo);
+    `,
+    "incidente_operativo.seed"
+  );
+
   // 7. Sembrar cuentas iniciales por rol sin depender de ON CONFLICT
   const defaultHash = await bcrypt.hash("12345678", 10);
   const seedAccounts = [

@@ -29,6 +29,7 @@ import { MenuPage } from "./pages/MenuPage";
 import { ClientOrdersPage } from "./pages/ClientOrdersPage";
 import { StaffDashboardPage } from "./pages/StaffDashboardPage";
 import { AdminUsersPage } from "./pages/AdminUsersPage";
+import { OpsContinuityPanel } from "./components/OpsContinuityPanel";
 import "./App.css";
 
 interface StorefrontLayoutProps {
@@ -278,6 +279,7 @@ function AppRoutes() {
               />
             }
           />
+          <Route path="operacion" element={<OpsContinuityPanel />} />
           <Route path="carta" element={<MenuPage searchTerm={searchTerm} />} />
         </Route>
 

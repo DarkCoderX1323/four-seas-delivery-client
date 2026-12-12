@@ -11,6 +11,8 @@ import orderRoutes from "./routes/order.routes";
 import zoneRoutes from "./routes/zone.routes";
 import analyticsRoutes from "./routes/analytics.routes";
 import promoRoutes from "./routes/promo.routes";
+import opsRoutes from "./routes/ops.routes";
+import { OPS_THRESHOLDS, recordSystemEventInDb } from "./repositories/ops.repository";
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -61,6 +63,69 @@ app.use(async (_req, _res, next) => {
   next();
 });
 
+// Telemetría HTTP automática según umbrales (INFO / WARNING / ERROR)
+app.use((req, res, next) => {
+  const start = Date.now();
+  res.on("finish", () => {
+    const pathUrl = req.originalUrl || req.url;
+    if (pathUrl.startsWith("/api/analytics/heartbeat")) return;
+    if (pathUrl.startsWith("/api/ops/overview") && res.statusCode < 400) return;
+
+    const latencyMs = Date.now() - start;
+    const status = res.statusCode;
+
+    if (status >= 500 || latencyMs >= OPS_THRESHOLDS.latencyErrorMs) {
+      void recordSystemEventInDb({
+        nivel: "ERROR",
+        componente: "API",
+        codigoEvento: status >= 500 ? `HTTP_${status}` : "CRITICAL_LATENCY",
+        ruta: pathUrl,
+        metodo: req.method,
+        estadoHttp: status,
+        latenciaMs: latencyMs,
+        mensaje: `Fallo/latencia crítica en ${req.method} ${pathUrl} (${status}, ${latencyMs}ms)`
+      });
+    } else if (
+      status === 429 ||
+      status === 401 ||
+      status === 403 ||
+      latencyMs >= OPS_THRESHOLDS.latencyWarningMs
+    ) {
+      void recordSystemEventInDb({
+        nivel: "WARNING",
+        componente: status === 401 || status === 403 ? "AUTH" : "API",
+        codigoEvento:
+          status === 429
+            ? "RATE_LIMIT_429"
+            : status === 401 || status === 403
+              ? `AUTH_${status}`
+              : "HIGH_LATENCY",
+        ruta: pathUrl,
+        metodo: req.method,
+        estadoHttp: status,
+        latenciaMs: latencyMs,
+        mensaje: `Alerta operativa en ${req.method} ${pathUrl} (HTTP ${status}, ${latencyMs}ms)`
+      });
+    } else if (req.method !== "GET" && status < 400 && !pathUrl.startsWith("/api/ops/events")) {
+      void recordSystemEventInDb({
+        nivel: "INFO",
+        componente: pathUrl.startsWith("/api/orders")
+          ? "ORDERS"
+          : pathUrl.startsWith("/api/auth")
+            ? "AUTH"
+            : "API",
+        codigoEvento: `${req.method}_OK`,
+        ruta: pathUrl,
+        metodo: req.method,
+        estadoHttp: status,
+        latenciaMs: latencyMs,
+        mensaje: `Operación ${req.method} ${pathUrl} completada en ${latencyMs}ms`
+      });
+    }
+  });
+  next();
+});
+
 // ======================================================
 // ROUTES
 // ======================================================
@@ -88,7 +153,16 @@ app.get("/api/health", async (_req, res) => {
 
     res.status(200).json({
       status: "healthy",
-      features: ["auth", "orders", "zones", "clients-analytics", "funnel-analytics", "promos", "ensureSchema"],
+      features: [
+        "auth",
+        "orders",
+        "zones",
+        "clients-analytics",
+        "funnel-analytics",
+        "promos",
+        "ops-monitoring",
+        "ensureSchema"
+      ],
       connection: result.rows[0]
     });
 
@@ -114,6 +188,7 @@ app.use("/api/orders", orderRoutes);
 app.use("/api/zones", zoneRoutes);
 app.use("/api/analytics", analyticsRoutes);
 app.use("/api/promos", promoRoutes);
+app.use("/api/ops", opsRoutes);
 
 // ======================================================
 // SERVER
@@ -121,4 +196,14 @@ app.use("/api/promos", promoRoutes);
 
 app.listen(PORT, () => {
   console.log(`Four Seas API running on port ${PORT}`);
+  void ensureSchemaReady()
+    .then(() =>
+      recordSystemEventInDb({
+        nivel: "INFO",
+        componente: "API",
+        codigoEvento: "SERVER_STARTED",
+        mensaje: `Servidor Four Seas API iniciado en puerto ${PORT}`
+      })
+    )
+    .catch(() => undefined);
 });

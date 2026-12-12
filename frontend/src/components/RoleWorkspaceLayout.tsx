@@ -77,6 +77,10 @@ const SECTION_META_BY_PATH: Record<string, SectionMeta> = {
     title: "Auditoría de Pedidos",
     subtitle: "Historial completo, boletas emitidas y detalle por cliente"
   },
+  "/admin/operacion": {
+    title: "Operación, Monitoreo & Continuidad",
+    subtitle: "Disponibilidad, eventos (INFO/WARNING/ERROR), incidentes TI y backups"
+  },
   "/admin/carta": {
     title: "Carta del Restaurante",
     subtitle: "Vista previa pública de platos, precios y disponibilidad"
@@ -424,7 +428,8 @@ export const RoleWorkspaceLayout: React.FC<RoleWorkspaceLayoutProps> = ({
                 badgeTitle: "Clientes conectados"
               },
               { to: "/admin/personal", icon: "👥", label: "Personal" },
-              { to: "/admin/pedidos", icon: "📦", label: "Auditoría Pedidos" }
+              { to: "/admin/pedidos", icon: "📦", label: "Auditoría Pedidos" },
+              { to: "/admin/operacion", icon: "🛡️", label: "Operación & TI" }
             ]
           },
           {

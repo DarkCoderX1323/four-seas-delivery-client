@@ -7,7 +7,9 @@
     "test": "tsx --test tests/*.test.ts",
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
-    "start": "node dist/server.js"
+    "start": "node dist/server.js",
+    "ops:backup": "tsx src/scripts/backupAndRestore.ts backup",
+    "ops:restore-test": "tsx src/scripts/backupAndRestore.ts restore-test"
   },
   "keywords": [],
   "author": "",

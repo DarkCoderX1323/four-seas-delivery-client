@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { calculateOrderTotals, ALLOWED_TRANSITIONS } from "../src/services/order.service";
+import { OPS_THRESHOLDS } from "../src/repositories/ops.repository";
+import { createRateLimiter } from "../src/middleware/rateLimit.middleware";
 import {
   AuthenticatedRequest,
   requireAuth,
@@ -138,4 +140,28 @@ test("requireAuth y requireRole validan JWT y control de acceso por rol", () => 
     }
   );
   assert.equal(allowedNext, true);
+});
+
+test("OPS_THRESHOLDS y createRateLimiter protegen latencia, disponibilidad y abuso HTTP 429", () => {
+  assert.ok(OPS_THRESHOLDS.latencyWarningMs < OPS_THRESHOLDS.latencyErrorMs);
+  assert.ok(OPS_THRESHOLDS.errorRateWarningPct < OPS_THRESHOLDS.errorRateCriticalPct);
+  assert.ok(OPS_THRESHOLDS.rtoTargetMinutes > 0 && OPS_THRESHOLDS.rpoTargetHours > 0);
+
+  const limiter = createRateLimiter({ windowMs: 10000, max: 2, message: "Limite excedido" });
+  const req = { ip: "127.0.0.1", socket: { remoteAddress: "127.0.0.1" } } as unknown as AuthenticatedRequest;
+  let passed = 0;
+
+  limiter(req, createMockResponse() as unknown as Response, () => {
+    passed += 1;
+  });
+  limiter(req, createMockResponse() as unknown as Response, () => {
+    passed += 1;
+  });
+  const blockedRes = createMockResponse();
+  limiter(req, blockedRes as unknown as Response, () => {
+    passed += 1;
+  });
+
+  assert.equal(passed, 2);
+  assert.equal(blockedRes.statusCode, 429);
 });
