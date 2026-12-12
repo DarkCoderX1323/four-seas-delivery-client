@@ -10358,3 +10358,83 @@ body,
     grid-template-columns: 1fr;
   }
 }
+
+/* =========================================================================
+   SEMÁFORO AMIGABLE Y VISTA TÉCNICA OPCIONAL (SALUD & RESPALDO)
+   ========================================================================= */
+.ops-semaphore-banner {
+  border-radius: 16px;
+  padding: 1.15rem 1.25rem;
+  border: 1px solid #bbf7d0;
+  background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.ops-semaphore-banner.is-warn {
+  border-color: #fde68a;
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+}
+
+.ops-semaphore-banner.is-crit {
+  border-color: #fecaca;
+  background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
+}
+
+.ops-sem-left {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.ops-sem-icon {
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.ops-sem-left h3 {
+  margin: 0;
+  font-size: 1.08rem;
+  color: #111827;
+}
+
+.ops-sem-left p {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+  color: #374151;
+}
+
+.ops-tech-toggle-btn {
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #374151;
+  border-radius: 9px;
+  padding: 0.48rem 0.85rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ops-tech-toggle-btn.active {
+  background: #111827;
+  color: #fbbf24;
+  border-color: #111827;
+}
+
+.ops-plain-guide-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-left: 4px solid #0284c7;
+  border-radius: 10px;
+  padding: 0.75rem 0.95rem;
+  font-size: 0.84rem;
+  color: #1e293b;
+}
+
+.ops-tech-drawer {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}

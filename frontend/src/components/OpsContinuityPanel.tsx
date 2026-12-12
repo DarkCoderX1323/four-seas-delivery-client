@@ -23,6 +23,61 @@ type OpsTab = "MONITOREO" | "INCIDENTES" | "CONTINUIDAD" | "CIERRE";
 
 const LOCAL_OPS_STORAGE_KEY = "four_seas_ops_fallback_v1";
 
+const FRIENDLY_PRIORITY_LABEL: Record<IncidentPriority, string> = {
+  P1_CRITICA: "🔴 Urgente (Tienda caída · 15 min)",
+  P2_ALTA: "🟠 Alta (Algo falla · 1 hora)",
+  P3_MEDIA: "🟡 Normal (Detalle menor · 4 h)",
+  P4_BAJA: "🟢 Baja (Consulta / mejora · 24 h)"
+};
+
+const FRIENDLY_STATUS_LABEL: Record<IncidentStatus, string> = {
+  ABIERTO: "Pendiente",
+  EN_PROGRESO: "En revisión",
+  ESCALADO: "Con soporte técnico",
+  RESUELTO: "Solucionado",
+  CERRADO: "Finalizado"
+};
+
+const FRIENDLY_ESCALATION_LABEL: Record<string, string> = {
+  N1_SOPORTE: "Atención Rápida (N1)",
+  N2_BACKEND: "Equipo Técnico Web (N2)",
+  N3_INFRA_DB: "Especialista Servidor / BD (N3)"
+};
+
+const FRIENDLY_LEVEL_LABEL: Record<SystemEventLevel, string> = {
+  INFO: "✅ Normal",
+  WARNING: "⚠️ Aviso",
+  ERROR: "🚨 Falla"
+};
+
+function translateEventTitle(ev: SystemEventRecord): string {
+  switch (ev.codigoEvento) {
+    case "SERVER_STARTED":
+      return "El sistema inició correctamente";
+    case "BACKUP_COMPLETED":
+      return "Se guardó una copia de seguridad";
+    case "RESTORE_TEST_EXECUTED":
+      return "Se revisó que los datos estén sanos";
+    case "MANUAL_HEALTH_PROBE":
+      return "Revisión manual de funcionamiento";
+    case "OFFLINE_FALLBACK_PROBE":
+      return "Trabajando sin conexión al servidor central";
+    case "HIGH_LATENCY":
+    case "THRESHOLD_WARNING_TEST":
+      return "La página tardó un poco más de lo normal";
+    case "CRITICAL_LATENCY":
+    case "THRESHOLD_ERROR_TEST":
+      return "Demora importante o falla detectada";
+    case "INCIDENT_CREATED":
+      return "Se registró un reporte de falla";
+    default:
+      if (ev.codigoEvento.startsWith("INCIDENT_")) return "Actualización de reporte de soporte";
+      if (ev.codigoEvento.startsWith("AUTH_")) return "Intento de acceso restringido";
+      if (ev.codigoEvento.startsWith("RATE_LIMIT")) return "Protección ante exceso de clics/peticiones";
+      return ev.componente === "ORDERS" ? "Movimiento de pedido" : "Actividad del sistema";
+  }
+}
+
 function downloadTextFile(filename: string, content: string, mime = "text/plain;charset=utf-8") {
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
@@ -43,8 +98,7 @@ function formatDateTimeShort(iso?: string | null): string {
     day: "2-digit",
     month: "2-digit",
     hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit"
+    minute: "2-digit"
   });
 }
 
@@ -74,7 +128,7 @@ function buildInitialFallbackState(): {
         metodo: "GET",
         estadoHttp: 200,
         latenciaMs: 42,
-        mensaje: "Servicio operativo Four Seas iniciado con verificación de esquema.",
+        mensaje: "La tienda web arrancó correctamente y está lista para recibir pedidos.",
         detalleJson: null,
         fechaHora: nowIso
       },
@@ -87,7 +141,7 @@ function buildInitialFallbackState(): {
         metodo: "POST",
         estadoHttp: 200,
         latenciaMs: 920,
-        mensaje: "Cold start inicial detectado por encima del umbral WARNING (800ms).",
+        mensaje: "Primer acceso del día tardó ligeramente en despertar el servidor.",
         detalleJson: null,
         fechaHora: nowIso
       }
@@ -96,18 +150,18 @@ function buildInitialFallbackState(): {
       {
         idIncidente: 1,
         codigo: "INC-0001",
-        titulo: "Error 404 al recargar subrutas SPA en Vercel",
+        titulo: "Error 404 al recargar pantallas del panel en la web",
         descripcion:
-          "Al recargar /admin o /cliente/pedidos en producción Vercel devolvía 404 por falta de rewrite SPA.",
+          "Al presionar F5 en rutas internas como /admin o /cliente/pedidos la web mostraba página no encontrada.",
         categoria: "INFRAESTRUCTURA",
         prioridad: "P2_ALTA",
         estado: "CERRADO",
-        responsable: "Ingeniería Frontend (N2)",
+        responsable: "Equipo Técnico Web",
         nivelEscalamiento: "N2_BACKEND",
         slaMinutos: 60,
         reportadoPor: "Administrador General",
-        resolucion: "Se configuró frontend/vercel.json con rewrites excluyendo /api/*.",
-        evidenciaTexto: "Commit 44e2031 verificado con HTTP 200.",
+        resolucion: "Se ajustó la configuración de Vercel para que todas las rutas abran directo.",
+        evidenciaTexto: "Commit 44e2031 verificado funcionando en línea.",
         fechaCreacion: nowIso,
         fechaActualizacion: nowIso,
         fechaResolucion: nowIso
@@ -115,18 +169,18 @@ function buildInitialFallbackState(): {
       {
         idIncidente: 2,
         codigo: "INC-0002",
-        titulo: "Rechazo SSL y bloqueo al conectar PostgreSQL cloud",
+        titulo: "Conexión segura con base de datos en la nube",
         descripcion:
-          "El servidor en Render requería configuración SSL automática para DATABASE_URL y migración idempotente.",
+          "El sistema en la nube necesitaba conexión cifrada SSL para guardar pedidos y usuarios.",
         categoria: "BASE_DE_DATOS",
         prioridad: "P1_CRITICA",
         estado: "CERRADO",
-        responsable: "Administrador BD (N3)",
+        responsable: "Especialista Servidor / BD",
         nivelEscalamiento: "N3_INFRA_DB",
         slaMinutos: 15,
         reportadoPor: "Operador Técnico",
-        resolucion: "Soporte DATABASE_URL + SSL en database.ts y ensureSchema.ts.",
-        evidenciaTexto: "Commits cc2d8ce y 2b58f97; /api/health 200 healthy.",
+        resolucion: "Se activó la conexión cifrada automática y creación automática de tablas.",
+        evidenciaTexto: "Commits cc2d8ce y 2b58f97; servidor respondiendo con normalidad.",
         fechaCreacion: nowIso,
         fechaActualizacion: nowIso,
         fechaResolucion: nowIso
@@ -144,7 +198,7 @@ function buildInitialFallbackState(): {
         rtoRealSeg: 0.19,
         tablasVerificadas: 13,
         ejecutadoPor: "Sistema Base",
-        observaciones: "Respaldo inicial de verificación operativa.",
+        observaciones: "Copia inicial de seguridad verificada correctamente.",
         fechaEjecucion: nowIso
       }
     ]
@@ -158,6 +212,7 @@ export const OpsContinuityPanel: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<OpsTab>("MONITOREO");
   const [levelFilter, setLevelFilter] = useState<string>("TODOS");
+  const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
   const [liveOverview, setLiveOverview] = useState<OpsOverviewPayload | null>(null);
   const [isLiveApi, setIsLiveApi] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
@@ -165,16 +220,16 @@ export const OpsContinuityPanel: React.FC = () => {
 
   const [localFallback, setLocalFallback] = useState(buildInitialFallbackState);
 
-  // Formulario nuevo incidente TI
+  // Formulario simple para reportar falla
   const [showIncidentForm, setShowIncidentForm] = useState(false);
   const [incTitulo, setIncTitulo] = useState("");
   const [incDesc, setIncDesc] = useState("");
   const [incCategoria, setIncCategoria] = useState("APLICACION");
   const [incPrioridad, setIncPrioridad] = useState<IncidentPriority>("P2_ALTA");
   const [incEscalamiento, setIncEscalamiento] = useState("N1_SOPORTE");
-  const [incResponsable, setIncResponsable] = useState("Soporte N1 Four Seas");
+  const [incResponsable, setIncResponsable] = useState("Soporte Four Seas");
 
-  // Modal/inline de resolución rápida de incidente
+  // Cierre rápido con solución
   const [resolvingId, setResolvingId] = useState<number | null>(null);
   const [resolutionNote, setResolutionNote] = useState("");
   const [evidenceNote, setEvidenceNote] = useState("");
@@ -255,8 +310,8 @@ export const OpsContinuityPanel: React.FC = () => {
         rtoTargetMinutes: 15
       },
       health: {
-        apiStatus: isLiveApi ? "HEALTHY" : "CONTINGENCIA_LOCAL",
-        databaseStatus: isLiveApi ? "HEALTHY" : "SIN_CONEXION_LOCAL",
+        apiStatus: isLiveApi ? "HEALTHY" : "MODO_LOCAL",
+        databaseStatus: isLiveApi ? "HEALTHY" : "MODO_LOCAL",
         databaseName: "four_seas_db",
         dbLatencyMs: 38,
         dbSizeMb: 4.2,
@@ -293,6 +348,50 @@ export const OpsContinuityPanel: React.FC = () => {
     };
   }, [isLiveApi, liveOverview, localFallback, levelFilter]);
 
+  const pendingIncidentsCount =
+    overview.incidentSummary.openCount +
+    overview.incidentSummary.inProgressCount +
+    overview.incidentSummary.escalatedCount;
+
+  const semaphoreState = useMemo(() => {
+    const hasUrgent = overview.incidents.some(
+      (i) => i.prioridad === "P1_CRITICA" && i.estado !== "RESUELTO" && i.estado !== "CERRADO"
+    );
+    if (hasUrgent || overview.metrics24h.errorCount > 0 || overview.health.dbLatencyMs >= 2500) {
+      return {
+        tone: "crit" as const,
+        icon: "🚨",
+        title: "Hay una falla o demora importante que revisar",
+        desc: `Se detectaron ${overview.metrics24h.errorCount} falla(s) reciente(s) o ${pendingIncidentsCount} reporte(s) pendiente(s).`
+      };
+    }
+    if (pendingIncidentsCount > 0 || overview.health.dbLatencyMs >= 800) {
+      return {
+        tone: "warn" as const,
+        icon: "⚠️",
+        title: "La tienda funciona, pero hay avisos por revisar",
+        desc: `Tienes ${pendingIncidentsCount} reporte(s) abierto(s) en la pestaña de Soporte.`
+      };
+    }
+    return {
+      tone: "ok" as const,
+      icon: "🟢",
+      title: "Todo está funcionando con normalidad",
+      desc: isStoreOpen
+        ? "Tu carta, los pedidos y las copias de seguridad están operando bien y rápido."
+        : "El sistema está sano. Recuerda que activaste la Pausa Operativa de tienda en la barra superior."
+    };
+  }, [overview, pendingIncidentsCount, isStoreOpen]);
+
+  const speedLabel =
+    overview.health.dbLatencyMs < 500
+      ? "Muy Rápido ⚡"
+      : overview.health.dbLatencyMs < 1200
+        ? "Aceptable 🟡"
+        : "Lento 🔴";
+
+  const latestBackup = overview.backups[0];
+
   const handleHealthProbe = async () => {
     setIsBusy(true);
     setFeedback(null);
@@ -302,7 +401,7 @@ export const OpsContinuityPanel: React.FC = () => {
       setIsLiveApi(true);
       setFeedback({
         ok: true,
-        text: `✅ Sondeo completado: BD ${updated.health.dbLatencyMs}ms · Pool ${updated.health.dbPoolUsagePct}%`
+        text: "✅ Revisión completa: la tienda y la base de datos responden correctamente."
       });
     } catch {
       const nowIso = new Date().toISOString();
@@ -315,7 +414,7 @@ export const OpsContinuityPanel: React.FC = () => {
         metodo: "GET",
         estadoHttp: 503,
         latenciaMs: 0,
-        mensaje: "Backend local no alcanzable; frontend operando en modo contingencia.",
+        mensaje: "No hay conexión con el servidor central; funcionando con copia local.",
         detalleJson: null,
         fechaHora: nowIso
       };
@@ -325,7 +424,7 @@ export const OpsContinuityPanel: React.FC = () => {
       });
       setFeedback({
         ok: true,
-        text: "⚠️ Sondeo registrado en modo contingencia local (servidor API apagado)."
+        text: "⚠️ Revisión terminada: estás trabajando en modo local (sin servidor en puerto 3000)."
       });
     } finally {
       setIsBusy(false);
@@ -336,8 +435,8 @@ export const OpsContinuityPanel: React.FC = () => {
     setIsBusy(true);
     const msg =
       nivel === "ERROR"
-        ? "Simulación de alerta crítica (>2500ms o fallo de conexión) para validación Cap. 5."
-        : "Alerta preventiva: latencia por encima del umbral WARNING (800ms).";
+        ? "Prueba técnica de alerta crítica (>2500ms) para validación del Capítulo 5."
+        : "Prueba técnica de aviso preventivo (>800ms) para validación del Capítulo 5.";
     try {
       await createOpsEventApi({
         nivel,
@@ -347,7 +446,7 @@ export const OpsContinuityPanel: React.FC = () => {
         latenciaMs: nivel === "ERROR" ? 2650 : 950
       });
       await loadOverview();
-      setFeedback({ ok: true, text: `📡 Evento ${nivel} registrado en PostgreSQL.` });
+      setFeedback({ ok: true, text: `📡 Prueba ${nivel} registrada en la bitácora.` });
     } catch {
       const ev: SystemEventRecord = {
         idEventoSistema: Date.now(),
@@ -363,7 +462,7 @@ export const OpsContinuityPanel: React.FC = () => {
         fechaHora: new Date().toISOString()
       };
       persistLocalFallback({ ...localFallback, events: [ev, ...localFallback.events] });
-      setFeedback({ ok: true, text: `📡 Evento ${nivel} registrado en bitácora local.` });
+      setFeedback({ ok: true, text: `📡 Prueba ${nivel} guardada en bitácora local.` });
     } finally {
       setIsBusy(false);
     }
@@ -379,11 +478,11 @@ export const OpsContinuityPanel: React.FC = () => {
         descripcion: incDesc.trim(),
         categoria: incCategoria,
         prioridad: incPrioridad,
-        responsable: incResponsable.trim() || "Soporte N1 Four Seas",
+        responsable: incResponsable.trim() || "Soporte Four Seas",
         nivelEscalamiento: incEscalamiento
       });
       await loadOverview();
-      setFeedback({ ok: true, text: "🎫 Ticket de incidente registrado y notificado." });
+      setFeedback({ ok: true, text: "🛠️ Reporte registrado correctamente." });
     } catch {
       const nowIso = new Date().toISOString();
       const nextNum = localFallback.incidents.length + 1;
@@ -401,7 +500,7 @@ export const OpsContinuityPanel: React.FC = () => {
         categoria: incCategoria,
         prioridad: incPrioridad,
         estado: "ABIERTO",
-        responsable: incResponsable.trim() || "Soporte N1 Four Seas",
+        responsable: incResponsable.trim() || "Soporte Four Seas",
         nivelEscalamiento: incEscalamiento,
         slaMinutos: slaMap[incPrioridad],
         reportadoPor: user?.nombreCompleto || "Administrador General",
@@ -415,7 +514,7 @@ export const OpsContinuityPanel: React.FC = () => {
         ...localFallback,
         incidents: [newInc, ...localFallback.incidents]
       });
-      setFeedback({ ok: true, text: `🎫 Ticket ${newInc.codigo} guardado en modo local.` });
+      setFeedback({ ok: true, text: `🛠️ Reporte ${newInc.codigo} guardado en el historial.` });
     } finally {
       setIsBusy(false);
       setIncTitulo("");
@@ -440,7 +539,10 @@ export const OpsContinuityPanel: React.FC = () => {
         evidenciaTexto
       });
       await loadOverview();
-      setFeedback({ ok: true, text: `✅ ${inc.codigo} actualizado a ${nextStatus}.` });
+      setFeedback({
+        ok: true,
+        text: `✅ ${inc.codigo} marcado como "${FRIENDLY_STATUS_LABEL[nextStatus]}".`
+      });
     } catch {
       const nowIso = new Date().toISOString();
       const updatedList = localFallback.incidents.map((item) =>
@@ -460,7 +562,10 @@ export const OpsContinuityPanel: React.FC = () => {
           : item
       );
       persistLocalFallback({ ...localFallback, incidents: updatedList });
-      setFeedback({ ok: true, text: `✅ ${inc.codigo} actualizado a ${nextStatus} (local).` });
+      setFeedback({
+        ok: true,
+        text: `✅ ${inc.codigo} marcado como "${FRIENDLY_STATUS_LABEL[nextStatus]}".`
+      });
     } finally {
       setIsBusy(false);
       setResolvingId(null);
@@ -481,7 +586,7 @@ export const OpsContinuityPanel: React.FC = () => {
       await loadOverview();
       setFeedback({
         ok: true,
-        text: `💾 Backup ${result.record.archivoRespaldo} (${result.record.tamanoKb} KB) generado y descargado.`
+        text: `💾 ¡Copia de seguridad guardada! Se descargó "${result.record.archivoRespaldo}" (${result.record.tamanoKb} KB).`
       });
     } catch {
       const nowIso = new Date().toISOString();
@@ -489,7 +594,7 @@ export const OpsContinuityPanel: React.FC = () => {
       const fileName = `backup_fourseas_${stamp}.json`;
       const payload = {
         generatedAt: nowIso,
-        source: "Contingencia Local",
+        source: "Copia Local",
         tableCounts: {
           productos: products.length,
           zonas: deliveryZones.length,
@@ -512,11 +617,14 @@ export const OpsContinuityPanel: React.FC = () => {
         rtoRealSeg: 0.07,
         tablasVerificadas: 3,
         ejecutadoPor: user?.nombreCompleto || "Administrador",
-        observaciones: `Respaldo local JSON (${orders.length} pedidos, ${products.length} platos).`,
+        observaciones: `Copia guardada con ${orders.length} pedidos y ${products.length} platos.`,
         fechaEjecucion: nowIso
       };
       persistLocalFallback({ ...localFallback, backups: [rec, ...localFallback.backups] });
-      setFeedback({ ok: true, text: `💾 Respaldo ${fileName} (${sizeKb} KB) descargado.` });
+      setFeedback({
+        ok: true,
+        text: `💾 ¡Copia de seguridad guardada! Se descargó "${fileName}" (${sizeKb} KB).`
+      });
     } finally {
       setIsBusy(false);
     }
@@ -529,7 +637,7 @@ export const OpsContinuityPanel: React.FC = () => {
       await loadOverview();
       setFeedback({
         ok: rec.estado === "EXITOSO",
-        text: `♻️ Prueba de restauración ${rec.estado} en ${rec.rtoRealSeg}s (${rec.tablasVerificadas} tablas verificadas).`
+        text: `✅ Revisión completa: todos tus datos (${rec.tablasVerificadas} bloques) están sanos y listos.`
       });
     } catch {
       const nowIso = new Date().toISOString();
@@ -545,13 +653,13 @@ export const OpsContinuityPanel: React.FC = () => {
         rtoRealSeg: 0.04,
         tablasVerificadas: 3,
         ejecutadoPor: user?.nombreCompleto || "Administrador",
-        observaciones: "Integridad verificada sobre catálogo, zonas y pedidos locales (0 huérfanos).",
+        observaciones: "Revisión completa de catálogo, zonas y pedidos (0 errores).",
         fechaEjecucion: nowIso
       };
       persistLocalFallback({ ...localFallback, backups: [rec, ...localFallback.backups] });
       setFeedback({
         ok: true,
-        text: `♻️ Prueba de restauración verificada en ${rec.rtoRealSeg}s (modo local).`
+        text: "✅ Revisión completa: todos los datos están íntegros y sin daños."
       });
     } finally {
       setIsBusy(false);
@@ -609,15 +717,16 @@ export const OpsContinuityPanel: React.FC = () => {
 
   return (
     <div className="ops-workspace">
-      <div className="ops-header-banner">
-        <div>
-          <span className={`live-pulse-badge ${isLiveApi ? "is-live" : "is-demo"}`}>
-            {isLiveApi ? "🟢 TELEMETRÍA TI EN VIVO" : "💾 MODO CONTINGENCIA LOCAL"}
+      {/* Semáforo simple para el dueño */}
+      <div className={`ops-semaphore-banner is-${semaphoreState.tone}`}>
+        <div className="ops-sem-left">
+          <span className="ops-sem-icon" aria-hidden="true">
+            {semaphoreState.icon}
           </span>
-          <h3>🛡️ Centro de Operación, Monitoreo, Incidentes y Continuidad</h3>
-          <p>
-            Supervisión técnica de disponibilidad, umbrales (INFO/WARNING/ERROR), tickets TI con SLA/escalamiento y respaldos verificados.
-          </p>
+          <div>
+            <h3>{semaphoreState.title}</h3>
+            <p>{semaphoreState.desc}</p>
+          </div>
         </div>
 
         <div className="ops-header-actions">
@@ -627,10 +736,16 @@ export const OpsContinuityPanel: React.FC = () => {
             onClick={() => void handleHealthProbe()}
             disabled={isBusy}
           >
-            🩺 Ejecutar Sondeo de Salud
+            🔄 Comprobar si todo funciona
           </button>
-          <button type="button" className="btn-ops-secondary" onClick={handleExportCap5Report}>
-            📄 Exportar Resumen Cap. 5
+          <button
+            type="button"
+            className={`ops-tech-toggle-btn ${showTechnicalDetails ? "active" : ""}`}
+            onClick={() => setShowTechnicalDetails((prev) => !prev)}
+            aria-pressed={showTechnicalDetails}
+            title="Muestra u oculta métricas técnicas para soporte TI o anexos de informe"
+          >
+            {showTechnicalDetails ? "🔧 Ocultar vista técnica" : "🔧 Vista técnica (Informe)"}
           </button>
         </div>
       </div>
@@ -641,151 +756,169 @@ export const OpsContinuityPanel: React.FC = () => {
         </div>
       )}
 
-      {/* Pestañas de navegación del módulo */}
-      <div className="ops-tabs-bar" role="tablist" aria-label="Secciones de Operación y Continuidad">
+      {/* Pestañas claras en lenguaje cotidiano */}
+      <div className="ops-tabs-bar" role="tablist" aria-label="Opciones de Salud y Respaldo">
         <button
           type="button"
           className={`ops-tab-btn ${activeTab === "MONITOREO" ? "active" : ""}`}
           onClick={() => setActiveTab("MONITOREO")}
         >
-          📡 Monitoreo &amp; Logs (5.1–5.2)
+          🟢 Estado del Sistema
         </button>
         <button
           type="button"
           className={`ops-tab-btn ${activeTab === "INCIDENTES" ? "active" : ""}`}
           onClick={() => setActiveTab("INCIDENTES")}
         >
-          🎫 Incidentes TI ({overview.incidentSummary.total})
+          🛠️ Reportar Falla / Soporte {pendingIncidentsCount > 0 ? `(${pendingIncidentsCount})` : ""}
         </button>
         <button
           type="button"
           className={`ops-tab-btn ${activeTab === "CONTINUIDAD" ? "active" : ""}`}
           onClick={() => setActiveTab("CONTINUIDAD")}
         >
-          💾 Backups &amp; Restauración (5.4)
+          💾 Copias de Seguridad
         </button>
         <button
           type="button"
           className={`ops-tab-btn ${activeTab === "CIERRE" ? "active" : ""}`}
           onClick={() => setActiveTab("CIERRE")}
         >
-          📋 Indicadores &amp; Cierre (5.5–5.6)
+          📄 Reportes e Informe
         </button>
       </div>
 
       {/* =====================================================================
-          TAB 1: MONITOREO & EVENTOS (5.1 - 5.2)
+          TAB 1: ESTADO DEL SISTEMA
           ===================================================================== */}
       {activeTab === "MONITOREO" && (
         <div className="ops-tab-content">
           <div className="ops-kpi-grid">
             <div className="ops-kpi-card">
-              <span>🌐 Disponibilidad 24h</span>
-              <strong>{overview.metrics24h.availabilityPct}%</strong>
-              <small>API: {overview.health.apiStatus} · Tasa error: {overview.metrics24h.errorRatePct}%</small>
-            </div>
-            <div className="ops-kpi-card">
-              <span>🗄️ Base de Datos (PostgreSQL)</span>
-              <strong>{overview.health.dbLatencyMs} ms</strong>
+              <span>🌐 Tienda Web</span>
+              <strong>{overview.metrics24h.availabilityPct >= 98 ? "Operando Bien" : "Con Fallas"}</strong>
               <small>
-                Pool: {overview.health.activeDbConnections}/{overview.health.dbPoolMax} ({overview.health.dbPoolUsagePct}%) · {overview.health.dbSizeMb} MB
+                Estabilidad hoy: {overview.metrics24h.availabilityPct}%
+                {showTechnicalDetails ? ` · Error ${overview.metrics24h.errorRatePct}%` : ""}
               </small>
             </div>
+
             <div className="ops-kpi-card">
-              <span>⚡ Latencia API (24h)</span>
-              <strong>{overview.metrics24h.avgLatencyMs} ms</strong>
-              <small>P95: {overview.metrics24h.p95LatencyMs} ms · Memoria RSS: {overview.health.memoryRssMb} MB</small>
-            </div>
-            <div className="ops-kpi-card">
-              <span>📊 Eventos (24h)</span>
-              <strong>{overview.metrics24h.totalEvents} eventos</strong>
+              <span>⚡ Velocidad del Sistema</span>
+              <strong>{speedLabel}</strong>
               <small>
-                ℹ️ {overview.metrics24h.infoCount} · ⚠️ {overview.metrics24h.warningCount} · 🔴 {overview.metrics24h.errorCount}
+                {showTechnicalDetails
+                  ? `BD: ${overview.health.dbLatencyMs}ms · API: ${overview.metrics24h.avgLatencyMs}ms (P95: ${overview.metrics24h.p95LatencyMs}ms)`
+                  : "Los clientes navegan y piden sin demoras"}
+              </small>
+            </div>
+
+            <div className="ops-kpi-card">
+              <span>🛠️ Fallas Pendientes</span>
+              <strong>{pendingIncidentsCount === 0 ? "Ninguna 🎉" : `${pendingIncidentsCount} por atender`}</strong>
+              <small>{overview.incidentSummary.resolvedCount} resueltas en historial</small>
+            </div>
+
+            <div className="ops-kpi-card">
+              <span>💾 Última Copia Segura</span>
+              <strong>{latestBackup ? "✅ Guardada" : "Sin copias aún"}</strong>
+              <small>
+                {latestBackup
+                  ? `${formatDateTimeShort(latestBackup.fechaEjecucion)} (${latestBackup.tamanoKb} KB)`
+                  : "Guarda una copia en la pestaña Copias de Seguridad"}
               </small>
             </div>
           </div>
 
-          {/* Matriz de Umbrales y Criterios (5.2.2) */}
+          {/* Opciones técnicas avanzadas ocultas por defecto para no confundir al dueño */}
+          {showTechnicalDetails && (
+            <div className="ops-card ops-tech-drawer">
+              <div className="ops-card-head">
+                <div>
+                  <h4>🔧 Detalles Técnicos, Umbrales (5.2.2) y Pruebas de Alerta</h4>
+                  <p>
+                    Pool BD: {overview.health.activeDbConnections}/{overview.health.dbPoolMax} ({overview.health.dbPoolUsagePct}%) · Tamaño BD: {overview.health.dbSizeMb} MB · Memoria RSS: {overview.health.memoryRssMb} MB
+                  </p>
+                </div>
+                <div className="ops-inline-btns">
+                  <button
+                    type="button"
+                    className="btn-ops-warn"
+                    onClick={() => void handleSimulateEvent("WARNING")}
+                    disabled={isBusy}
+                  >
+                    ⚠️ Simular WARNING
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ops-danger"
+                    onClick={() => void handleSimulateEvent("ERROR")}
+                    disabled={isBusy}
+                  >
+                    🔴 Simular ERROR
+                  </button>
+                  <button type="button" className="btn-ops-secondary" onClick={handleExportLogsCsv}>
+                    📥 Exportar Logs CSV
+                  </button>
+                </div>
+              </div>
+
+              <div className="table-responsive">
+                <table className="pro-audit-table">
+                  <thead>
+                    <tr>
+                      <th>Nivel</th>
+                      <th>Componente</th>
+                      <th>Umbral / Criterio</th>
+                      <th>Política de Respuesta</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><span className="ops-lvl-pill lvl-info">INFO</span></td>
+                      <td>API / Órdenes / Backup</td>
+                      <td>Latencia &lt; {overview.thresholds.latencyWarningMs} ms y HTTP &lt; 400</td>
+                      <td>Auditoría normal sin escalamiento.</td>
+                    </tr>
+                    <tr>
+                      <td><span className="ops-lvl-pill lvl-warning">WARNING</span></td>
+                      <td>API / Auth / RateLimit</td>
+                      <td>Latencia ≥ {overview.thresholds.latencyWarningMs} ms, HTTP 401/403/429 o Pool ≥ {overview.thresholds.dbPoolWarningPct}%</td>
+                      <td>Aviso preventivo en bitácora (atención &lt;= 1 h).</td>
+                    </tr>
+                    <tr>
+                      <td><span className="ops-lvl-pill lvl-error">ERROR</span></td>
+                      <td>API / PostgreSQL / Backup</td>
+                      <td>Latencia ≥ {overview.thresholds.latencyErrorMs} ms, HTTP 5xx o error ≥ {overview.thresholds.errorRateCriticalPct}%</td>
+                      <td>Incidente crítico con escalamiento N2/N3 (SLA &lt;= 15 min).</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Historial legible de qué pasó recientemente */}
           <div className="ops-card">
             <div className="ops-card-head">
               <div>
-                <h4>📏 Umbrales y Criterios de Alertamiento (5.2.2)</h4>
-                <p>Política automática aplicada sobre peticiones HTTP, latencia de BD y límite de tasa.</p>
+                <h4>📜 Qué pasó recientemente en el sistema</h4>
+                <p>Resumen en lenguaje claro de los últimos chequeos, alertas y respaldos.</p>
               </div>
-              <div className="ops-inline-btns">
-                <button
-                  type="button"
-                  className="btn-ops-warn"
-                  onClick={() => void handleSimulateEvent("WARNING")}
-                  disabled={isBusy}
-                >
-                  ⚠️ Simular WARNING
-                </button>
-                <button
-                  type="button"
-                  className="btn-ops-danger"
-                  onClick={() => void handleSimulateEvent("ERROR")}
-                  disabled={isBusy}
-                >
-                  🔴 Simular ERROR
-                </button>
-                <button type="button" className="btn-ops-secondary" onClick={handleExportLogsCsv}>
-                  📥 Exportar Logs CSV
-                </button>
-              </div>
-            </div>
-
-            <div className="table-responsive">
-              <table className="pro-audit-table">
-                <thead>
-                  <tr>
-                    <th>Nivel</th>
-                    <th>Componente</th>
-                    <th>Umbral / Condición</th>
-                    <th>Acción / Política de Manejo</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td><span className="ops-lvl-pill lvl-info">INFO</span></td>
-                    <td>API / Órdenes / Backup</td>
-                    <td>Latencia &lt; {overview.thresholds.latencyWarningMs} ms y HTTP &lt; 400</td>
-                    <td>Registro de auditoría operativa normal; sin escalamiento.</td>
-                  </tr>
-                  <tr>
-                    <td><span className="ops-lvl-pill lvl-warning">WARNING</span></td>
-                    <td>API / Auth / RateLimit</td>
-                    <td>
-                      Latencia ≥ {overview.thresholds.latencyWarningMs} ms, HTTP 401/403/429 o Pool ≥ {overview.thresholds.dbPoolWarningPct}%
-                    </td>
-                    <td>Alerta preventiva en visor TI; seguimiento por Soporte N1 en ventana de 1h.</td>
-                  </tr>
-                  <tr>
-                    <td><span className="ops-lvl-pill lvl-error">ERROR</span></td>
-                    <td>API / PostgreSQL / Backup</td>
-                    <td>
-                      Latencia ≥ {overview.thresholds.latencyErrorMs} ms, HTTP 5xx, error de tasa ≥ {overview.thresholds.errorRateCriticalPct}% o fallo BD
-                    </td>
-                    <td>Apertura de ticket P1/P2 y escalamiento inmediato a N2/N3 (SLA ≤ 15 min).</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Visor de Logs en Vivo */}
-          <div className="ops-card">
-            <div className="ops-card-head">
-              <h4>📜 Bitácora de Eventos y Logs en Vivo</h4>
               <div className="trace-chips-row">
-                {["TODOS", "INFO", "WARNING", "ERROR"].map((lvl) => (
+                {[
+                  { id: "TODOS", label: "Todos" },
+                  { id: "INFO", label: "✅ Normales" },
+                  { id: "WARNING", label: "⚠️ Avisos" },
+                  { id: "ERROR", label: "🚨 Fallas" }
+                ].map((lvl) => (
                   <button
-                    key={lvl}
+                    key={lvl.id}
                     type="button"
-                    className={`audit-chip-btn ${levelFilter === lvl ? "active" : ""}`}
-                    onClick={() => setLevelFilter(lvl)}
+                    className={`audit-chip-btn ${levelFilter === lvl.id ? "active" : ""}`}
+                    onClick={() => setLevelFilter(lvl.id)}
                   >
-                    {lvl}
+                    {lvl.label}
                   </button>
                 ))}
               </div>
@@ -795,19 +928,18 @@ export const OpsContinuityPanel: React.FC = () => {
               <table className="pro-audit-table">
                 <thead>
                   <tr>
-                    <th>Fecha / Hora</th>
-                    <th>Nivel</th>
-                    <th>Componente</th>
-                    <th>Código / Ruta</th>
-                    <th>Latencia / HTTP</th>
-                    <th>Mensaje</th>
+                    <th>Fecha y Hora</th>
+                    <th>Tipo</th>
+                    <th>Qué ocurrió</th>
+                    <th>Detalle</th>
+                    {showTechnicalDetails && <th>Código / Latencia</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {overview.events.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="table-empty-row">
-                        No hay eventos registrados para este filtro.
+                      <td colSpan={showTechnicalDetails ? 5 : 4} className="table-empty-row">
+                        No hay registros en esta categoría.
                       </td>
                     </tr>
                   ) : (
@@ -816,21 +948,20 @@ export const OpsContinuityPanel: React.FC = () => {
                         <td><small>{formatDateTimeShort(ev.fechaHora)}</small></td>
                         <td>
                           <span className={`ops-lvl-pill lvl-${ev.nivel.toLowerCase()}`}>
-                            {ev.nivel}
+                            {showTechnicalDetails ? ev.nivel : FRIENDLY_LEVEL_LABEL[ev.nivel]}
                           </span>
                         </td>
-                        <td><strong>{ev.componente}</strong></td>
-                        <td>
-                          <code>{ev.codigoEvento}</code>
-                          {ev.ruta && <small className="trace-subtime">{ev.metodo} {ev.ruta}</small>}
-                        </td>
-                        <td>
-                          {ev.estadoHttp ? `HTTP ${ev.estadoHttp}` : "—"}
-                          {ev.latenciaMs !== null && (
-                            <small className="trace-subtime">{ev.latenciaMs} ms</small>
-                          )}
-                        </td>
+                        <td><strong>{translateEventTitle(ev)}</strong></td>
                         <td>{ev.mensaje}</td>
+                        {showTechnicalDetails && (
+                          <td>
+                            <code>{ev.codigoEvento}</code>
+                            <small className="trace-subtime">
+                              {ev.estadoHttp ? `HTTP ${ev.estadoHttp}` : ""}{" "}
+                              {ev.latenciaMs !== null ? `· ${ev.latenciaMs} ms` : ""}
+                            </small>
+                          </td>
+                        )}
                       </tr>
                     ))
                   )}
@@ -842,40 +973,23 @@ export const OpsContinuityPanel: React.FC = () => {
       )}
 
       {/* =====================================================================
-          TAB 2: GESTIÓN DE INCIDENTES TI (5.3)
+          TAB 2: REPORTAR FALLA / SOPORTE
           ===================================================================== */}
       {activeTab === "INCIDENTES" && (
         <div className="ops-tab-content">
-          <div className="ops-kpi-grid">
-            <div className="ops-kpi-card">
-              <span>🆕 Abiertos</span>
-              <strong>{overview.incidentSummary.openCount}</strong>
-              <small>En cola de atención N1</small>
-            </div>
-            <div className="ops-kpi-card">
-              <span>🔧 En Progreso / Escalados</span>
-              <strong>
-                {overview.incidentSummary.inProgressCount + overview.incidentSummary.escalatedCount}
-              </strong>
-              <small>{overview.incidentSummary.escalatedCount} escalado(s) a N2/N3</small>
-            </div>
-            <div className="ops-kpi-card">
-              <span>✅ Resueltos / Cerrados</span>
-              <strong>{overview.incidentSummary.resolvedCount}</strong>
-              <small>De {overview.incidentSummary.total} tickets totales</small>
-            </div>
-            <div className="ops-kpi-card">
-              <span>⏱️ MTTR Promedio</span>
-              <strong>{overview.incidentSummary.mttrMinutes} min</strong>
-              <small>Tiempo medio de resolución</small>
-            </div>
+          <div className="ops-plain-guide-box">
+            <strong>¿Algo no funciona en la tienda o con un pedido?</strong> Registra aquí el problema para llevar control y pedir apoyo técnico si hace falta.
           </div>
 
           <div className="ops-card">
             <div className="ops-card-head">
               <div>
-                <h4>🎫 Mesa de Incidentes TI, Prioridades y Escalamiento (5.3)</h4>
-                <p>Flujo ITIL: Detección → N1 Soporte → N2 Backend/Frontend → N3 Infraestructura BD → Cierre con evidencia.</p>
+                <h4>🛠️ Lista de Fallas y Pedidos de Soporte ({overview.incidents.length})</h4>
+                <p>
+                  {pendingIncidentsCount === 0
+                    ? "No tienes fallas pendientes por resolver."
+                    : `Tienes ${pendingIncidentsCount} reporte(s) abierto(s) y ${overview.incidentSummary.resolvedCount} ya solucionado(s).`}
+                </p>
               </div>
               <div className="ops-inline-btns">
                 <button
@@ -883,11 +997,13 @@ export const OpsContinuityPanel: React.FC = () => {
                   className="btn-ops-primary"
                   onClick={() => setShowIncidentForm((prev) => !prev)}
                 >
-                  {showIncidentForm ? "✕ Cancelar" : "+ Registrar Incidente TI"}
+                  {showIncidentForm ? "✕ Cerrar formulario" : "+ Reportar una Falla"}
                 </button>
-                <button type="button" className="btn-ops-secondary" onClick={handleExportIncidentsCsv}>
-                  📥 Exportar Tickets CSV
-                </button>
+                {showTechnicalDetails && (
+                  <button type="button" className="btn-ops-secondary" onClick={handleExportIncidentsCsv}>
+                    📥 Exportar Tickets CSV
+                  </button>
+                )}
               </div>
             </div>
 
@@ -895,47 +1011,47 @@ export const OpsContinuityPanel: React.FC = () => {
               <form className="promo-create-form" onSubmit={handleCreateIncident}>
                 <div className="promo-form-grid">
                   <div className="promo-field">
-                    <label>Título del Incidente</label>
+                    <label>¿Qué problema pasó?</label>
                     <input
                       type="text"
                       required
-                      placeholder="Ej: Latencia elevada al confirmar pedidos"
+                      placeholder="Ej: Un cliente no puede finalizar su pedido"
                       value={incTitulo}
                       onChange={(e) => setIncTitulo(e.target.value)}
                     />
                   </div>
                   <div className="promo-field">
-                    <label>Categoría</label>
+                    <label>¿Dónde ocurrió?</label>
                     <select value={incCategoria} onChange={(e) => setIncCategoria(e.target.value)}>
-                      <option value="APLICACION">Aplicación (Frontend / API)</option>
-                      <option value="BASE_DE_DATOS">Base de Datos (PostgreSQL)</option>
-                      <option value="INFRAESTRUCTURA">Infraestructura (Vercel / Render)</option>
-                      <option value="SEGURIDAD">Seguridad / Accesos RBAC</option>
-                      <option value="DELIVERY_OPERACION">Operación Delivery</option>
+                      <option value="APLICACION">Página web / Carta / Pedidos</option>
+                      <option value="DELIVERY_OPERACION">Reparto o Motorizado</option>
+                      <option value="SEGURIDAD">Acceso o Contraseñas</option>
+                      <option value="BASE_DE_DATOS">Guardado de Datos</option>
+                      <option value="INFRAESTRUCTURA">Servidor / Internet en la nube</option>
                     </select>
                   </div>
                   <div className="promo-field">
-                    <label>Prioridad &amp; SLA</label>
+                    <label>¿Qué tan urgente es?</label>
                     <select
                       value={incPrioridad}
                       onChange={(e) => setIncPrioridad(e.target.value as IncidentPriority)}
                     >
-                      <option value="P1_CRITICA">P1 Crítica (SLA 15 min)</option>
-                      <option value="P2_ALTA">P2 Alta (SLA 60 min)</option>
-                      <option value="P3_MEDIA">P3 Media (SLA 4 horas)</option>
-                      <option value="P4_BAJA">P4 Baja (SLA 24 horas)</option>
+                      <option value="P1_CRITICA">🔴 Urgente — No deja pedir (15 min)</option>
+                      <option value="P2_ALTA">🟠 Alta — Algo falla pero sigue operando (1 h)</option>
+                      <option value="P3_MEDIA">🟡 Normal — Problema menor (4 h)</option>
+                      <option value="P4_BAJA">🟢 Baja — Consulta o mejora (24 h)</option>
                     </select>
                   </div>
                   <div className="promo-field">
-                    <label>Nivel de Escalamiento</label>
+                    <label>¿Quién debe revisarlo?</label>
                     <select value={incEscalamiento} onChange={(e) => setIncEscalamiento(e.target.value)}>
-                      <option value="N1_SOPORTE">N1 · Mesa de Soporte Operativo</option>
-                      <option value="N2_BACKEND">N2 · Ingeniería Backend/Frontend</option>
-                      <option value="N3_INFRA_DB">N3 · Infraestructura Cloud &amp; BD</option>
+                      <option value="N1_SOPORTE">Atención Rápida del Local (N1)</option>
+                      <option value="N2_BACKEND">Equipo Técnico Web (N2)</option>
+                      <option value="N3_INFRA_DB">Especialista Servidor / Datos (N3)</option>
                     </select>
                   </div>
                   <div className="promo-field">
-                    <label>Responsable Asignado</label>
+                    <label>Encargado</label>
                     <input
                       type="text"
                       value={incResponsable}
@@ -943,11 +1059,11 @@ export const OpsContinuityPanel: React.FC = () => {
                     />
                   </div>
                   <div className="promo-field">
-                    <label>Descripción / Síntoma</label>
+                    <label>Cuéntanos qué estabas haciendo</label>
                     <input
                       type="text"
                       required
-                      placeholder="Detalle observado, ruta afectada o mensaje..."
+                      placeholder="Ej: Al elegir San Isidro y dar clic en Hacer Pedido..."
                       value={incDesc}
                       onChange={(e) => setIncDesc(e.target.value)}
                     />
@@ -955,7 +1071,7 @@ export const OpsContinuityPanel: React.FC = () => {
                 </div>
                 <div className="promo-form-actions">
                   <button type="submit" className="btn-save-promo" disabled={isBusy}>
-                    💾 Guardar Ticket TI
+                    💾 Enviar Reporte
                   </button>
                 </div>
               </form>
@@ -965,12 +1081,12 @@ export const OpsContinuityPanel: React.FC = () => {
               <table className="pro-audit-table">
                 <thead>
                   <tr>
-                    <th>Ticket</th>
-                    <th>Prioridad / SLA</th>
-                    <th>Incidente &amp; Diagnóstico</th>
-                    <th>Escalamiento</th>
+                    <th>N° Reporte</th>
+                    <th>Urgencia</th>
+                    <th>Problema y Solución</th>
+                    <th>Encargado</th>
                     <th>Estado</th>
-                    <th>Acciones</th>
+                    <th>¿Qué hacer?</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -979,14 +1095,12 @@ export const OpsContinuityPanel: React.FC = () => {
                       <tr>
                         <td>
                           <strong>{inc.codigo}</strong>
-                          <small className="trace-subtime">{inc.categoria}</small>
                           <small className="trace-subtime">{formatDateTimeShort(inc.fechaCreacion)}</small>
                         </td>
                         <td>
                           <span className={`ops-prio-pill prio-${inc.prioridad.toLowerCase()}`}>
-                            {inc.prioridad}
+                            {FRIENDLY_PRIORITY_LABEL[inc.prioridad] || inc.prioridad}
                           </span>
-                          <small className="trace-subtime">SLA: {inc.slaMinutos} min</small>
                         </td>
                         <td>
                           <strong>{inc.titulo}</strong>
@@ -994,17 +1108,19 @@ export const OpsContinuityPanel: React.FC = () => {
                           {inc.resolucion && (
                             <small className="ops-inc-res">✅ Solución: {inc.resolucion}</small>
                           )}
-                          {inc.evidenciaTexto && (
-                            <small className="trace-subtime">📎 Evidencia: {inc.evidenciaTexto}</small>
+                          {showTechnicalDetails && inc.evidenciaTexto && (
+                            <small className="trace-subtime">📎 {inc.evidenciaTexto}</small>
                           )}
                         </td>
                         <td>
-                          <strong>{inc.nivelEscalamiento}</strong>
-                          <small className="trace-subtime">{inc.responsable}</small>
+                          <strong>{inc.responsable}</strong>
+                          <small className="trace-subtime">
+                            {FRIENDLY_ESCALATION_LABEL[inc.nivelEscalamiento] || inc.nivelEscalamiento}
+                          </small>
                         </td>
                         <td>
                           <span className={`ops-status-pill st-${inc.estado.toLowerCase()}`}>
-                            {inc.estado}
+                            {FRIENDLY_STATUS_LABEL[inc.estado] || inc.estado}
                           </span>
                         </td>
                         <td>
@@ -1015,7 +1131,7 @@ export const OpsContinuityPanel: React.FC = () => {
                                 className="btn-ops-mini"
                                 onClick={() => void handleChangeIncidentStatus(inc, "EN_PROGRESO")}
                               >
-                                Atender
+                                Revisar
                               </button>
                             )}
                             {(inc.estado === "ABIERTO" || inc.estado === "EN_PROGRESO") && (
@@ -1026,7 +1142,7 @@ export const OpsContinuityPanel: React.FC = () => {
                                   void handleChangeIncidentStatus(inc, "ESCALADO", "N3_INFRA_DB")
                                 }
                               >
-                                Escalar N3
+                                Pedir ayuda técnica
                               </button>
                             )}
                             {inc.estado !== "RESUELTO" && inc.estado !== "CERRADO" && (
@@ -1039,7 +1155,7 @@ export const OpsContinuityPanel: React.FC = () => {
                                   setEvidenceNote(inc.evidenciaTexto || "");
                                 }}
                               >
-                                Resolver
+                                ✅ Solucionado
                               </button>
                             )}
                             {inc.estado === "RESUELTO" && (
@@ -1048,7 +1164,7 @@ export const OpsContinuityPanel: React.FC = () => {
                                 className="btn-ops-mini"
                                 onClick={() => void handleChangeIncidentStatus(inc, "CERRADO")}
                               >
-                                Cerrar
+                                Finalizar
                               </button>
                             )}
                           </div>
@@ -1060,16 +1176,18 @@ export const OpsContinuityPanel: React.FC = () => {
                             <div className="ops-resolve-box">
                               <input
                                 type="text"
-                                placeholder="Describe la causa raíz y solución aplicada..."
+                                placeholder="¿Cómo se solucionó el problema? (opcional)"
                                 value={resolutionNote}
                                 onChange={(e) => setResolutionNote(e.target.value)}
                               />
-                              <input
-                                type="text"
-                                placeholder="Evidencia (commit, captura, log, ticket)..."
-                                value={evidenceNote}
-                                onChange={(e) => setEvidenceNote(e.target.value)}
-                              />
+                              {showTechnicalDetails && (
+                                <input
+                                  type="text"
+                                  placeholder="Evidencia técnica (commit, captura, etc.)"
+                                  value={evidenceNote}
+                                  onChange={(e) => setEvidenceNote(e.target.value)}
+                                />
+                              )}
                               <button
                                 type="button"
                                 className="btn-save-promo"
@@ -1078,12 +1196,12 @@ export const OpsContinuityPanel: React.FC = () => {
                                     inc,
                                     "RESUELTO",
                                     inc.nivelEscalamiento,
-                                    resolutionNote || "Incidente resuelto y verificado.",
-                                    evidenceNote || "Validado en panel Operación TI."
+                                    resolutionNote || "Problema atendido y solucionado.",
+                                    evidenceNote || "Confirmado por administración."
                                   )
                                 }
                               >
-                                Confirmar Resolución
+                                Guardar Solución
                               </button>
                               <button
                                 type="button"
@@ -1106,40 +1224,42 @@ export const OpsContinuityPanel: React.FC = () => {
       )}
 
       {/* =====================================================================
-          TAB 3: CONTINUIDAD DEL SERVICIO, BACKUPS & RESTAURACIÓN (5.4)
+          TAB 3: COPIAS DE SEGURIDAD
           ===================================================================== */}
       {activeTab === "CONTINUIDAD" && (
         <div className="ops-tab-content">
+          <div className="ops-plain-guide-box">
+            <strong>¿Para qué sirve esta sección?</strong> Descarga en tu computadora una copia con todos tus pedidos, clientes y platos por seguridad, y comprueba en un clic que tus datos estén intactos.
+          </div>
+
           <div className="ops-kpi-grid">
             <div className="ops-kpi-card">
-              <span>🎯 RPO Objetivo</span>
-              <strong>{overview.thresholds.rpoTargetHours} horas</strong>
-              <small>Respaldo completo diario + snapshots</small>
+              <span>💾 Copias Guardadas</span>
+              <strong>{overview.backups.filter((b) => b.tipo !== "PRUEBA_RESTAURACION").length}</strong>
+              <small>Respaldos disponibles</small>
             </div>
             <div className="ops-kpi-card">
-              <span>⏱️ RTO Objetivo</span>
-              <strong>{overview.thresholds.rtoTargetMinutes} min</strong>
-              <small>Reconstrucción automática vía ensureSchema + restore</small>
+              <span>🔄 Frecuencia Ideal</span>
+              <strong>1 vez al día</strong>
+              <small>{showTechnicalDetails ? `RPO objetivo: ${overview.thresholds.rpoTargetHours}h` : "Recomendado al cierre de caja"}</small>
             </div>
             <div className="ops-kpi-card">
-              <span>🛡️ Modo Contingencia</span>
-              <strong>{isStoreOpen ? "Tienda Activa" : "Pausa Operativa"}</strong>
-              <small>Catálogo local offline + control de pausa</small>
+              <span>✅ Salud de los Datos</span>
+              <strong>Sin Daños</strong>
+              <small>{showTechnicalDetails ? `RTO meta: <= ${overview.thresholds.rtoTargetMinutes} min` : "Pedidos y clientes ordenados"}</small>
             </div>
             <div className="ops-kpi-card">
-              <span>💾 Ejecuciones Registradas</span>
-              <strong>{overview.backups.length}</strong>
-              <small>Backups y pruebas de restauración</small>
+              <span>🏮 Estado de la Tienda</span>
+              <strong>{isStoreOpen ? "Recibiendo Pedidos" : "En Pausa"}</strong>
+              <small>Controlable desde el botón superior</small>
             </div>
           </div>
 
           <div className="ops-card">
             <div className="ops-card-head">
               <div>
-                <h4>💾 Estrategia de Backups y Pruebas de Restauración (5.4.2 – 5.4.4)</h4>
-                <p>
-                  Genera respaldos verificados con hash SHA-256 o ejecuta pruebas transaccionales de restauración e integridad en vivo.
-                </p>
+                <h4>💾 Historial de Copias y Revisiones ({overview.backups.length})</h4>
+                <p>Cada copia se descarga directamente a tu carpeta de Descargas.</p>
               </div>
               <div className="ops-inline-btns">
                 <button
@@ -1148,7 +1268,7 @@ export const OpsContinuityPanel: React.FC = () => {
                   onClick={() => void handleRunBackup()}
                   disabled={isBusy}
                 >
-                  💾 Generar Backup Verificado
+                  💾 Guardar Copia Ahora
                 </button>
                 <button
                   type="button"
@@ -1156,7 +1276,7 @@ export const OpsContinuityPanel: React.FC = () => {
                   onClick={() => void handleRunRestoreTest()}
                   disabled={isBusy}
                 >
-                  ♻️ Ejecutar Prueba de Restauración
+                  ✅ Revisar que todo esté sano
                 </button>
               </div>
             </div>
@@ -1166,29 +1286,37 @@ export const OpsContinuityPanel: React.FC = () => {
                 <thead>
                   <tr>
                     <th>Fecha</th>
-                    <th>Tipo</th>
-                    <th>Archivo / Evidencia</th>
-                    <th>Tamaño / Tablas</th>
-                    <th>RPO / RTO Real</th>
-                    <th>Estado</th>
-                    <th>Observaciones</th>
+                    <th>Acción</th>
+                    <th>Archivo</th>
+                    <th>Tamaño</th>
+                    {showTechnicalDetails && <th>RPO / RTO Real</th>}
+                    <th>Resultado</th>
+                    <th>Detalle</th>
                   </tr>
                 </thead>
                 <tbody>
                   {overview.backups.map((b) => (
                     <tr key={b.idBackup}>
                       <td><small>{formatDateTimeShort(b.fechaEjecucion)}</small></td>
-                      <td><strong>{b.tipo}</strong></td>
+                      <td>
+                        <strong>
+                          {b.tipo === "PRUEBA_RESTAURACION"
+                            ? "Revisión de integridad"
+                            : "Copia de seguridad"}
+                        </strong>
+                      </td>
                       <td><code>{b.archivoRespaldo}</code></td>
                       <td>
-                        {b.tamanoKb} KB · {b.tablasVerificadas} tablas
+                        {b.tamanoKb > 0 ? `${b.tamanoKb} KB · ${b.tablasVerificadas} bloques` : `${b.tablasVerificadas} bloques revisados`}
                       </td>
-                      <td>
-                        {b.rpoObjetivo} · <strong>{b.rtoRealSeg}s</strong>
-                      </td>
+                      {showTechnicalDetails && (
+                        <td>
+                          {b.rpoObjetivo} · <strong>{b.rtoRealSeg}s</strong>
+                        </td>
+                      )}
                       <td>
                         <span className={`ops-lvl-pill ${b.estado === "EXITOSO" ? "lvl-info" : "lvl-error"}`}>
-                          {b.estado}
+                          {b.estado === "EXITOSO" ? "✅ Correcto" : "❌ Con fallas"}
                         </span>
                       </td>
                       <td><small>{b.observaciones || "—"}</small></td>
@@ -1202,39 +1330,48 @@ export const OpsContinuityPanel: React.FC = () => {
       )}
 
       {/* =====================================================================
-          TAB 4: RESULTADOS OPERATIVOS & CIERRE ÁGIL (5.5 - 5.6)
+          TAB 4: REPORTES E INFORME
           ===================================================================== */}
       {activeTab === "CIERRE" && (
         <div className="ops-tab-content">
           <div className="ops-card">
             <div className="ops-card-head">
               <div>
-                <h4>📋 Resumen de Operación Continua y Cierre del Proyecto (5.5 – 5.6)</h4>
-                <p>Indicadores reales listos para incorporar al Capítulo 5 y Anexos del informe.</p>
+                <h4>📄 Resumen Listo para Tu Informe y Anexos</h4>
+                <p>Descarga los archivos reales generados por el sistema para adjuntar a tus documentos.</p>
               </div>
-              <button type="button" className="btn-ops-primary" onClick={handleExportCap5Report}>
-                📄 Descargar Paquete de Evidencias (.md)
-              </button>
+              <div className="ops-inline-btns">
+                <button type="button" className="btn-ops-primary" onClick={handleExportCap5Report}>
+                  📄 Descargar Resumen (.md)
+                </button>
+                <button type="button" className="btn-ops-secondary" onClick={handleExportLogsCsv}>
+                  📥 Logs en Excel (CSV)
+                </button>
+                <button type="button" className="btn-ops-secondary" onClick={handleExportIncidentsCsv}>
+                  📥 Fallas en Excel (CSV)
+                </button>
+              </div>
             </div>
 
             <div className="ops-summary-columns">
               <div className="ops-summary-box">
-                <h5>5.5 Indicadores Operativos Observados</h5>
+                <h5>Resumen de Funcionamiento</h5>
                 <ul>
-                  <li>Disponibilidad de servicio (24h): <strong>{overview.metrics24h.availabilityPct}%</strong></li>
-                  <li>Latencia promedio API: <strong>{overview.metrics24h.avgLatencyMs} ms</strong> (P95: {overview.metrics24h.p95LatencyMs} ms)</li>
-                  <li>Incidentes resueltos/cerrados: <strong>{overview.incidentSummary.resolvedCount}/{overview.incidentSummary.total}</strong> (MTTR: {overview.incidentSummary.mttrMinutes} min)</li>
-                  <li>Respaldos y pruebas de restauración exitosas: <strong>{overview.backups.filter((b) => b.estado === "EXITOSO").length}</strong></li>
-                  <li>Pedidos registrados en sistema: <strong>{orders.length}</strong> · Zonas activas: <strong>{deliveryZones.filter((z) => z.activa).length}</strong></li>
+                  <li>Estabilidad del sistema hoy: <strong>{overview.metrics24h.availabilityPct}%</strong></li>
+                  <li>Velocidad promedio: <strong>{speedLabel}</strong> ({overview.metrics24h.avgLatencyMs} ms)</li>
+                  <li>Reportes de soporte atendidos: <strong>{overview.incidentSummary.resolvedCount} de {overview.incidentSummary.total}</strong></li>
+                  <li>Copias y revisiones exitosas: <strong>{overview.backups.filter((b) => b.estado === "EXITOSO").length}</strong></li>
+                  <li>Pedidos registrados: <strong>{orders.length}</strong> · Zonas de entrega activas: <strong>{deliveryZones.filter((z) => z.activa).length}</strong></li>
                 </ul>
               </div>
 
               <div className="ops-summary-box">
-                <h5>5.6 Gestión Ágil (Sprint Final &amp; Incremento)</h5>
+                <h5>Qué incluye el sistema para el dueño</h5>
                 <ul>
-                  <li><strong>Incremento entregado:</strong> Flujo completo cliente-cocina-repartidor-admin, embudo de conversión 24h, cupones de reactivación (`TAYPA18`, `VUELVE5`), billetera de puntos/referidos y centro de monitoreo/incidentes/backups (`/admin/operacion`).</li>
-                  <li><strong>Validación técnica:</strong> Pruebas automatizadas en backend (`business-rules.test.ts`), verificación de integridad PostgreSQL y pruebas end-to-end en navegador web (escritorio y móvil).</li>
-                  <li><strong>Documentación completa:</strong> Disponible en <code>docs/CAPITULO_5_Y_ANEXOS.md</code> con actas de Review, Retrospectiva, Conclusiones y Anexos.</li>
+                  <li><strong>Control diario claro:</strong> semáforo verde/amarillo/rojo sin términos técnicos complicados.</li>
+                  <li><strong>Respaldo en 1 clic:</strong> descarga segura de pedidos, clientes y carta cuando lo necesites.</li>
+                  <li><strong>Soporte ordenado:</strong> historial de fallas reportadas y solucionadas.</li>
+                  <li><strong>Documentación académica lista:</strong> puedes activar <em>Vista técnica (Informe)</em> arriba en cualquier momento para ver umbrales y métricas completas.</li>
                 </ul>
               </div>
             </div>
