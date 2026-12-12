@@ -58,7 +58,7 @@ export interface IncidentRecord {
 
 export interface BackupRecord {
   idBackup: number;
-  tipo: "BACKUP_COMPLETO" | "SNAPSHOT_BD" | "PRUEBA_RESTAURACION";
+  tipo: "BACKUP_COMPLETO" | "SNAPSHOT_BD" | "PRUEBA_RESTAURACION" | "RESTAURACION_REAL";
   estado: "EXITOSO" | "FALLIDO";
   archivoRespaldo: string;
   tamanoKb: number;
@@ -305,18 +305,19 @@ export const updateIncidentInDb = async (
   return updated;
 };
 
+// Orden estricto padres -> hijos para respetar llaves foráneas en backup y restauración
 const CRITICAL_TABLES = [
   "usuario",
-  "cliente",
   "categoria",
-  "producto",
   "zona_delivery",
   "configuracion_tienda",
+  "promocion",
+  "cliente",
+  "producto",
   "pedido",
   "detalle_pedido",
   "comprobante",
   "pedido_estado_historial",
-  "promocion",
   "sesion_visita",
   "evento_embudo"
 ] as const;
@@ -469,6 +470,172 @@ export const runRestoreVerificationInDb = async (ejecutadoPor: string): Promise<
       mensaje: `Prueba de restauración verificada en ${rtoRealSeg}s (${tablesChecked} tablas, ${orphanDetails} inconsistencias).`
     });
     return record;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
+};
+
+export interface BackupSnapshotPayload {
+  generatedAt?: string;
+  checksumSha256?: string;
+  tableCounts?: Record<string, number>;
+  tables: Record<string, Record<string, unknown>[]>;
+}
+
+export const verifyBackupSnapshotIntegrity = (snapshot: BackupSnapshotPayload): void => {
+  if (!snapshot || typeof snapshot !== "object" || !snapshot.tables || typeof snapshot.tables !== "object") {
+    throw new Error("El archivo de respaldo no tiene una estructura válida (falta el bloque tables).");
+  }
+
+  const hasKnownTable = CRITICAL_TABLES.some((tbl) => Array.isArray(snapshot.tables[tbl]));
+  if (!hasKnownTable) {
+    throw new Error("El archivo no contiene tablas reconocidas de Four Seas.");
+  }
+
+  if (snapshot.checksumSha256) {
+    const serialized = JSON.stringify({
+      generatedAt: snapshot.generatedAt,
+      tableCounts: snapshot.tableCounts,
+      tables: snapshot.tables
+    });
+    const recomputed = createHash("sha256").update(serialized).digest("hex");
+    if (recomputed !== snapshot.checksumSha256) {
+      throw new Error(
+        "El archivo de respaldo está dañado o fue alterado (firma SHA-256 no coincide)."
+      );
+    }
+  }
+};
+
+export const restoreBackupSnapshotInDb = async (input: {
+  snapshot: BackupSnapshotPayload;
+  fileName?: string;
+  ejecutadoPor: string;
+}): Promise<{
+  record: BackupRecord;
+  restoredTables: number;
+  totalRowsRestored: number;
+}> => {
+  verifyBackupSnapshotIntegrity(input.snapshot);
+
+  const start = Date.now();
+  const client = await pool.connect();
+  let restoredTables = 0;
+  let totalRowsRestored = 0;
+
+  try {
+    await client.query("BEGIN");
+
+    // Truncar solo tablas de negocio en orden inverso preservando bitácora, incidentes y backups
+    const reverseTablesSql = [...CRITICAL_TABLES]
+      .reverse()
+      .map((t) => `public.${t}`)
+      .join(", ");
+    await client.query(`TRUNCATE TABLE ${reverseTablesSql} RESTART IDENTITY CASCADE;`);
+
+    for (const tbl of CRITICAL_TABLES) {
+      const rows = Array.isArray(input.snapshot.tables[tbl]) ? input.snapshot.tables[tbl] : [];
+
+      const colsRes = await client.query<{
+        column_name: string;
+        is_identity: string;
+        seq_name: string | null;
+      }>(
+        `
+        SELECT
+          column_name,
+          is_identity,
+          pg_get_serial_sequence('public.' || table_name, column_name) AS seq_name
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = $1
+          AND is_generated = 'NEVER'
+        ORDER BY ordinal_position;
+        `,
+        [tbl]
+      );
+
+      const validColumns = new Set(colsRes.rows.map((c) => c.column_name));
+      const hasIdentity = colsRes.rows.some((c) => c.is_identity === "YES");
+      const seqCol = colsRes.rows.find((c) => Boolean(c.seq_name));
+
+      if (rows.length > 0 && validColumns.size > 0) {
+        restoredTables += 1;
+
+        for (const row of rows) {
+          if (!row || typeof row !== "object") continue;
+          const insertCols = Object.keys(row).filter((k) => validColumns.has(k));
+          if (insertCols.length === 0) continue;
+
+          const colSql = insertCols.map((c) => `"${c}"`).join(", ");
+          const placeholders = insertCols.map((_, idx) => `$${idx + 1}`).join(", ");
+          const values = insertCols.map((c) => (row as Record<string, unknown>)[c]);
+
+          await client.query(
+            `INSERT INTO public.${tbl} (${colSql}) ${hasIdentity ? "OVERRIDING SYSTEM VALUE " : ""}VALUES (${placeholders});`,
+            values
+          );
+          totalRowsRestored += 1;
+        }
+      }
+
+      if (seqCol && seqCol.seq_name) {
+        await client.query(
+          `SELECT setval($1, COALESCE((SELECT MAX("${seqCol.column_name}") FROM public.${tbl}), 1), (SELECT COUNT(*) > 0 FROM public.${tbl}));`,
+          [seqCol.seq_name]
+        );
+      }
+    }
+
+    await client.query("COMMIT");
+
+    const durationMs = Math.max(1, Date.now() - start);
+    const rtoRealSeg = Number((durationMs / 1000).toFixed(2));
+    const sizeKb = Number(
+      (Buffer.byteLength(JSON.stringify(input.snapshot), "utf8") / 1024).toFixed(2)
+    );
+    const safeFileName = input.fileName?.trim() || "backup_restaurado.json";
+
+    const ins = await pool.query<BackupRecord>(
+      `
+      INSERT INTO public.registro_backup (
+        tipo, estado, archivo_respaldo, tamano_kb, duracion_ms,
+        rpo_objetivo, rto_real_seg, tablas_verificadas, ejecutado_por, observaciones
+      )
+      VALUES ('RESTAURACION_REAL', 'EXITOSO', $1, $2, $3, $4, $5, $6, $7, $8)
+      RETURNING
+        id_backup AS "idBackup",
+        tipo, estado, archivo_respaldo AS "archivoRespaldo",
+        tamano_kb::float8 AS "tamanoKb", duracion_ms AS "duracionMs",
+        rpo_objetivo AS "rpoObjetivo", rto_real_seg::float8 AS "rtoRealSeg",
+        tablas_verificadas AS "tablasVerificadas", ejecutado_por AS "ejecutadoPor",
+        observaciones, fecha_ejecucion AS "fechaEjecucion";
+      `,
+      [
+        safeFileName,
+        sizeKb,
+        durationMs,
+        `${OPS_THRESHOLDS.rpoTargetHours}h (diario)`,
+        rtoRealSeg,
+        restoredTables,
+        input.ejecutadoPor,
+        `Restauración completada: ${totalRowsRestored} filas en ${restoredTables} tablas (${rtoRealSeg}s).`
+      ]
+    );
+
+    const record = ins.rows[0];
+    await recordSystemEventInDb({
+      nivel: "INFO",
+      componente: "BACKUP",
+      codigoEvento: "RESTORE_EXECUTED",
+      latenciaMs: durationMs,
+      mensaje: `Base restaurada desde ${safeFileName}: ${totalRowsRestored} registros recuperados en ${rtoRealSeg}s.`
+    });
+
+    return { record, restoredTables, totalRowsRestored };
   } catch (err) {
     await client.query("ROLLBACK").catch(() => undefined);
     throw err;

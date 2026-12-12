@@ -9,7 +9,8 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "ops:backup": "tsx src/scripts/backupAndRestore.ts backup",
-    "ops:restore-test": "tsx src/scripts/backupAndRestore.ts restore-test"
+    "ops:restore-test": "tsx src/scripts/backupAndRestore.ts restore-test",
+    "ops:restore": "tsx src/scripts/backupAndRestore.ts restore"
   },
   "keywords": [],
   "author": "",

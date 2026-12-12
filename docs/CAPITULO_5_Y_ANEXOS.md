@@ -135,8 +135,10 @@ Tickets históricos reales registrados desde la operación del sistema (sembrado
 - **Backend y Base de Datos:** En la topología actual de instancia única en Render + PostgreSQL administrado, la tolerancia a picos se refuerza con pool de 20 conexiones (`database.ts`), compresión gzip y caché de catálogo en memoria. Como mejora recomendada para escalamiento futuro se contempla réplica *read-only* de PostgreSQL y plan *always-on* sin suspensión por inactividad.
 
 ### 5.4.4 Pruebas de restauración y recuperación
-- Ejecutable mediante el botón **♻️ Ejecutar Prueba de Restauración** en `/admin/operacion` (`POST /api/ops/backups/restore-test`) o por consola mediante `npm run ops:restore-test`.
-- **Procedimiento técnico:** Inicia una transacción controlada (`BEGIN ... ROLLBACK`), verifica existencia y lectura de las 13 tablas críticas, crea una tabla temporal de verificación (`tmp_restore_probe`) y audita integridad referencial (`detalle_pedido` sin `pedido` huérfanos = `0`), midiendo el **RTO real en segundos** y guardando la evidencia en `public.registro_backup` y archivo `.log`.
+- **Desde la interfaz web (`/admin/operacion` → *Copias de Seguridad*):**
+  1. **Revisión de integridad (`POST /api/ops/backups/restore-test`):** Ejecuta una transacción controlada (`BEGIN ... ROLLBACK`) validando lectura de las 13 tablas críticas y verificando `0` huérfanos en `detalle_pedido`.
+  2. **Restauración real desde archivo `.json` (`POST /api/ops/backups/restore`):** El administrador selecciona su copia `backup_fourseas_*.json`, visualiza una vista previa de los registros contenidos, valida la firma **SHA-256** (rechazando archivos dañados o alterados) y confirma la restauración transaccional completa (`TRUNCATE ... RESTART IDENTITY CASCADE` + inserción con `OVERRIDING SYSTEM VALUE` y ajuste de secuencias `setval`).
+- **Por línea de comandos (CLI):** `npm run ops:restore-test` y `npm run ops:restore -- backups/backup_fourseas_*.json` en `backend/src/scripts/backupAndRestore.ts`, midiendo el **RTO real en segundos** y registrando cada ejecución en `public.registro_backup`.
 
 ---
 

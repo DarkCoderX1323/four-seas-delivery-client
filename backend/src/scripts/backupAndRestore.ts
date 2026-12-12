@@ -4,16 +4,51 @@ import { execSync } from "node:child_process";
 import dotenv from "dotenv";
 import pool from "../config/database";
 import { ensureSchemaReady } from "../config/ensureSchema";
-import { runLogicalBackupInDb, runRestoreVerificationInDb } from "../repositories/ops.repository";
+import {
+  restoreBackupSnapshotInDb,
+  runLogicalBackupInDb,
+  runRestoreVerificationInDb,
+  type BackupSnapshotPayload
+} from "../repositories/ops.repository";
 
 dotenv.config();
 
 async function main() {
   const mode = process.argv[2] || "all";
+  const targetFileArg = process.argv[3];
   const backupsDir = path.resolve(process.cwd(), "backups");
   fs.mkdirSync(backupsDir, { recursive: true });
 
   await ensureSchemaReady();
+
+  if (mode === "restore") {
+    let filePath = targetFileArg ? path.resolve(process.cwd(), targetFileArg) : "";
+    if (!filePath) {
+      const candidates = fs
+        .readdirSync(backupsDir)
+        .filter((f) => f.startsWith("backup_fourseas_") && f.endsWith(".json"))
+        .sort()
+        .reverse();
+      if (candidates.length > 0) {
+        filePath = path.join(backupsDir, candidates[0]);
+      }
+    }
+    if (!filePath || !fs.existsSync(filePath)) {
+      throw new Error("Indica la ruta del archivo .json de respaldo: npm run ops:restore -- backups/archivo.json");
+    }
+
+    const raw = fs.readFileSync(filePath, "utf8");
+    const parsed = JSON.parse(raw) as BackupSnapshotPayload;
+    const result = await restoreBackupSnapshotInDb({
+      snapshot: parsed,
+      fileName: path.basename(filePath),
+      ejecutadoPor: "CLI Automatizado (ops:restore)"
+    });
+    console.log(
+      `[RESTORE OK] Archivo=${path.basename(filePath)} · Tablas=${result.restoredTables} · Filas=${result.totalRowsRestored} · RTO=${result.record.rtoRealSeg}s`
+    );
+    return;
+  }
 
   if (mode === "backup" || mode === "all") {
     const dbUrl = process.env.DATABASE_URL?.trim();

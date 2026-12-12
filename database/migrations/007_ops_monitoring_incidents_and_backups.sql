@@ -72,7 +72,7 @@ CREATE TABLE IF NOT EXISTS public.registro_backup (
     fecha_ejecucion TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT chk_registro_backup_tipo
-        CHECK (tipo IN ('BACKUP_COMPLETO', 'SNAPSHOT_BD', 'PRUEBA_RESTAURACION')),
+        CHECK (tipo IN ('BACKUP_COMPLETO', 'SNAPSHOT_BD', 'PRUEBA_RESTAURACION', 'RESTAURACION_REAL')),
 
     CONSTRAINT chk_registro_backup_estado
         CHECK (estado IN ('EXITOSO', 'FALLIDO'))

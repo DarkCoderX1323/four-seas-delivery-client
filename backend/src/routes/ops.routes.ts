@@ -5,6 +5,7 @@ import {
   createOpsEventController,
   getOpsOverviewController,
   postOpsHealthCheckController,
+  restoreBackupController,
   runBackupController,
   runRestoreTestController,
   updateIncidentController
@@ -21,5 +22,6 @@ router.post("/incidents", createIncidentController);
 router.patch("/incidents/:id", updateIncidentController);
 router.post("/backups/snapshot", runBackupController);
 router.post("/backups/restore-test", runRestoreTestController);
+router.post("/backups/restore", restoreBackupController);
 
 export default router;

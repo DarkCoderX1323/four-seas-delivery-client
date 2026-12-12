@@ -5,9 +5,11 @@ import {
   getOpsOverviewInDb,
   OPS_THRESHOLDS,
   recordSystemEventInDb,
+  restoreBackupSnapshotInDb,
   runLogicalBackupInDb,
   runRestoreVerificationInDb,
   updateIncidentInDb,
+  type BackupSnapshotPayload,
   type IncidentPriority,
   type IncidentStatus,
   type SystemEventLevel
@@ -214,6 +216,40 @@ export const runRestoreTestController = async (req: AuthenticatedRequest, res: R
     return res.status(500).json({
       status: "error",
       message: "No se pudo completar la prueba de restauración"
+    });
+  }
+};
+
+export const restoreBackupController = async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const actor = req.authUser?.nombreCompleto || req.authUser?.nombreUsuario || "Administrador";
+    const snapshot = (req.body?.snapshot || req.body) as BackupSnapshotPayload;
+    const fileName = typeof req.body?.fileName === "string" ? req.body.fileName : undefined;
+
+    const result = await restoreBackupSnapshotInDb({
+      snapshot,
+      fileName,
+      ejecutadoPor: actor
+    });
+
+    return res.status(200).json({ status: "success", data: result });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "No se pudo restaurar la copia de seguridad";
+    console.error("Error restoring backup snapshot:", error);
+    await recordSystemEventInDb({
+      nivel: "ERROR",
+      componente: "BACKUP",
+      codigoEvento: "RESTORE_FAILED",
+      mensaje: `Error al restaurar copia de seguridad: ${message}`
+    });
+    const isValidationError =
+      message.includes("estructura") ||
+      message.includes("reconocidas") ||
+      message.includes("SHA-256");
+    return res.status(isValidationError ? 400 : 500).json({
+      status: "error",
+      message
     });
   }
 };

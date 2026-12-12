@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { calculateOrderTotals, ALLOWED_TRANSITIONS } from "../src/services/order.service";
-import { OPS_THRESHOLDS } from "../src/repositories/ops.repository";
+import { OPS_THRESHOLDS, verifyBackupSnapshotIntegrity } from "../src/repositories/ops.repository";
+import { createHash } from "node:crypto";
 import { createRateLimiter } from "../src/middleware/rateLimit.middleware";
 import {
   AuthenticatedRequest,
@@ -164,4 +165,29 @@ test("OPS_THRESHOLDS y createRateLimiter protegen latencia, disponibilidad y abu
 
   assert.equal(passed, 2);
   assert.equal(blockedRes.statusCode, 429);
+});
+
+test("verifyBackupSnapshotIntegrity valida firma SHA-256 y rechaza archivos alterados", () => {
+  const generatedAt = "2026-12-12T22:00:00.000Z";
+  const tableCounts = { producto: 1 };
+  const tables = { producto: [{ id_producto: 1, nombre: "Chaufa de Pollo" }] };
+  const checksumSha256 = createHash("sha256")
+    .update(JSON.stringify({ generatedAt, tableCounts, tables }))
+    .digest("hex");
+
+  assert.doesNotThrow(() => {
+    verifyBackupSnapshotIntegrity({ generatedAt, checksumSha256, tableCounts, tables });
+  });
+
+  assert.throws(
+    () => {
+      verifyBackupSnapshotIntegrity({
+        generatedAt,
+        checksumSha256,
+        tableCounts,
+        tables: { producto: [{ id_producto: 1, nombre: "Alterado" }] }
+      });
+    },
+    /SHA-256/i
+  );
 });

@@ -39,7 +39,7 @@ export interface IncidentRecord {
 
 export interface BackupRecord {
   idBackup: number;
-  tipo: "BACKUP_COMPLETO" | "SNAPSHOT_BD" | "PRUEBA_RESTAURACION";
+  tipo: "BACKUP_COMPLETO" | "SNAPSHOT_BD" | "PRUEBA_RESTAURACION" | "RESTAURACION_REAL";
   estado: "EXITOSO" | "FALLIDO";
   archivoRespaldo: string;
   tamanoKb: number;
@@ -163,5 +163,19 @@ export const runBackupSnapshotApi = async (): Promise<{
 
 export const runRestoreTestApi = async (): Promise<BackupRecord> => {
   const res = await api.post<{ data: BackupRecord }>("/api/ops/backups/restore-test");
+  return res.data.data;
+};
+
+export interface BackupRestoreResult {
+  record: BackupRecord;
+  restoredTables: number;
+  totalRowsRestored: number;
+}
+
+export const restoreBackupSnapshotApi = async (payload: {
+  fileName: string;
+  snapshot: unknown;
+}): Promise<BackupRestoreResult> => {
+  const res = await api.post<{ data: BackupRestoreResult }>("/api/ops/backups/restore", payload);
   return res.data.data;
 };
