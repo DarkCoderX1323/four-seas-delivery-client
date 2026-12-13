@@ -286,12 +286,23 @@ export const RoleWorkspaceLayout: React.FC<RoleWorkspaceLayoutProps> = ({
   }, []);
 
   const counts = useMemo(() => {
+    const hasRider = (o: Order) =>
+      Boolean(o.idMotorizado || (o.motorizadoAsignado && o.motorizadoAsignado.trim().length > 0));
+    const isForCurrentRider = (o: Order) => {
+      if (!hasRider(o)) return false;
+      if (!user || user.rol === "ADMINISTRADOR") return true;
+      if (o.idMotorizado) return String(o.idMotorizado) === String(user.id);
+      return (o.motorizadoAsignado || "")
+        .toLowerCase()
+        .includes(user.nombreCompleto.toLowerCase());
+    };
+
     const recepcion = orders.filter(
-      (o) => o.estado === "PENDIENTE" || o.estado === "LISTO_PARA_ENTREGA"
+      (o) => o.estado === "PENDIENTE" || (o.estado === "LISTO_PARA_ENTREGA" && !hasRider(o))
     ).length;
     const cocina = orders.filter((o) => o.estado === "EN_PREPARACION").length;
     const motorizado = orders.filter(
-      (o) => o.estado === "LISTO_PARA_ENTREGA" || o.estado === "EN_CAMINO"
+      (o) => (o.estado === "LISTO_PARA_ENTREGA" || o.estado === "EN_CAMINO") && isForCurrentRider(o)
     ).length;
     const clientActive = orders.filter(
       (o) =>
@@ -332,10 +343,15 @@ export const RoleWorkspaceLayout: React.FC<RoleWorkspaceLayoutProps> = ({
         }
         if (
           user.rol === "MOTORIZADO" &&
-          event.estado !== "LISTO_PARA_ENTREGA" &&
-          event.estado !== "EN_CAMINO" &&
-          event.estado !== "ENTREGADO" &&
-          event.estado !== "NO_ENTREGADO"
+          ((event.estado !== "LISTO_PARA_ENTREGA" &&
+            event.estado !== "EN_CAMINO" &&
+            event.estado !== "ENTREGADO" &&
+            event.estado !== "NO_ENTREGADO") ||
+            !(order.idMotorizado
+              ? String(order.idMotorizado) === String(user.id)
+              : (order.motorizadoAsignado || "")
+                  .toLowerCase()
+                  .includes(user.nombreCompleto.toLowerCase())))
         ) {
           continue;
         }

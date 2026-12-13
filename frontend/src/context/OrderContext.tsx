@@ -212,13 +212,47 @@ const INITIAL_ORDERS: Order[] = [
 
 const OrderContext = createContext<OrderContextType | undefined>(undefined);
 
+function sanitizeStoredOrders(rawList: unknown): Order[] {
+  if (!Array.isArray(rawList)) return INITIAL_ORDERS;
+  return rawList
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+    .map((o) => {
+      const cli = (o.cliente && typeof o.cliente === "object"
+        ? o.cliente
+        : {}) as Partial<Order["cliente"]>;
+      return {
+        ...(o as unknown as Order),
+        idPedido: Number(o.idPedido || 0),
+        cliente: {
+          nombre: cli.nombre || "Cliente Four Seas",
+          telefono: cli.telefono || "999000000",
+          email: cli.email,
+          direccion: cli.direccion || "Dirección por confirmar",
+          referencia: cli.referencia,
+          distrito: cli.distrito || "San Isidro"
+        },
+        items: Array.isArray(o.items) ? (o.items as OrderItem[]) : [],
+        subtotal: Number(o.subtotal ?? o.total ?? 0),
+        costoEnvio: Number(o.costoEnvio ?? 0),
+        total: Number(o.total ?? 0),
+        metodoPago: typeof o.metodoPago === "string" && o.metodoPago ? o.metodoPago : "EFECTIVO",
+        estado: (typeof o.estado === "string" ? o.estado : "PENDIENTE") as OrderStatus,
+        fechaHora: typeof o.fechaHora === "string" ? o.fechaHora : "",
+        pagoConfirmado: Boolean(o.pagoConfirmado),
+        historialEstados: Array.isArray(o.historialEstados)
+          ? (o.historialEstados as OrderTimelineEvent[])
+          : []
+      };
+    });
+}
+
 export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, isAuthenticated } = useAuth();
 
   const [orders, setOrders] = useState<Order[]>(() => {
     try {
       const saved = localStorage.getItem(ORDERS_KEY);
-      return saved ? JSON.parse(saved) : INITIAL_ORDERS;
+      return saved ? sanitizeStoredOrders(JSON.parse(saved)) : INITIAL_ORDERS;
     } catch {
       return INITIAL_ORDERS;
     }

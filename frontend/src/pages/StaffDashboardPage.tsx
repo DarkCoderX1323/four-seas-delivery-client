@@ -87,17 +87,18 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
         return false;
       }
 
-      if (auditPaymentFilter === "EFECTIVO" && !o.metodoPago.toUpperCase().includes("EFECTIVO")) return false;
-      if (auditPaymentFilter === "DIGITAL" && (!o.metodoPago.toUpperCase().includes("YAPE") && !o.metodoPago.toUpperCase().includes("PLIN"))) return false;
-      if (auditPaymentFilter === "TARJETA" && (!o.metodoPago.toUpperCase().includes("TARJETA") && !o.metodoPago.toUpperCase().includes("POS") && !o.metodoPago.toUpperCase().includes("VISA"))) return false;
+      const payUpper = (o.metodoPago || "").toUpperCase();
+      if (auditPaymentFilter === "EFECTIVO" && !payUpper.includes("EFECTIVO")) return false;
+      if (auditPaymentFilter === "DIGITAL" && (!payUpper.includes("YAPE") && !payUpper.includes("PLIN"))) return false;
+      if (auditPaymentFilter === "TARJETA" && (!payUpper.includes("TARJETA") && !payUpper.includes("POS") && !payUpper.includes("VISA"))) return false;
 
       if (auditSearch.trim()) {
         const query = auditSearch.trim().toLowerCase();
-        const matchId = o.idPedido.toString().includes(query);
-        const matchName = o.cliente.nombre.toLowerCase().includes(query);
-        const matchPhone = o.cliente.telefono.includes(query);
-        const matchDistrict = o.cliente.distrito.toLowerCase().includes(query);
-        const matchDish = o.items.some((it) => it.nombre.toLowerCase().includes(query));
+        const matchId = String(o.idPedido || "").includes(query);
+        const matchName = (o.cliente?.nombre || "").toLowerCase().includes(query);
+        const matchPhone = (o.cliente?.telefono || "").includes(query);
+        const matchDistrict = (o.cliente?.distrito || "").toLowerCase().includes(query);
+        const matchDish = (o.items || []).some((it) => (it.nombre || "").toLowerCase().includes(query));
         return matchId || matchName || matchPhone || matchDistrict || matchDish;
       }
 
@@ -168,21 +169,46 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
   const ticketPromedio = paidOrders.length > 0 ? totalVentas / paidOrders.length : 0;
 
   const totalEfectivo = paidOrders
-    .filter((o) => o.metodoPago.toUpperCase().includes("EFECTIVO") || o.metodoPago.toUpperCase().includes("CONTRAENTREGA"))
-    .reduce((sum, o) => sum + o.total, 0);
+    .filter((o) => {
+      const m = (o.metodoPago || "").toUpperCase();
+      return m.includes("EFECTIVO") || m.includes("CONTRAENTREGA");
+    })
+    .reduce((sum, o) => sum + (o.total || 0), 0);
 
   const totalYapePlin = paidOrders
-    .filter((o) => o.metodoPago.toUpperCase().includes("YAPE") || o.metodoPago.toUpperCase().includes("PLIN") || o.metodoPago.toUpperCase().includes("BILLETERA"))
-    .reduce((sum, o) => sum + o.total, 0);
+    .filter((o) => {
+      const m = (o.metodoPago || "").toUpperCase();
+      return m.includes("YAPE") || m.includes("PLIN") || m.includes("BILLETERA");
+    })
+    .reduce((sum, o) => sum + (o.total || 0), 0);
 
   const totalTarjeta = paidOrders
-    .filter((o) => o.metodoPago.toUpperCase().includes("TARJETA") || o.metodoPago.toUpperCase().includes("POS") || o.metodoPago.toUpperCase().includes("VISA"))
-    .reduce((sum, o) => sum + o.total, 0);
+    .filter((o) => {
+      const m = (o.metodoPago || "").toUpperCase();
+      return m.includes("TARJETA") || m.includes("POS") || m.includes("VISA");
+    })
+    .reduce((sum, o) => sum + (o.total || 0), 0);
+
+  const hasAssignedRider = (o: Order) =>
+    Boolean(o.idMotorizado || (o.motorizadoAsignado && o.motorizadoAsignado.trim().length > 0));
+
+  const isOrderAssignedToCurrentRider = (o: Order) => {
+    if (!hasAssignedRider(o)) return false;
+    if (user.rol === "ADMINISTRADOR") return true;
+    if (o.idMotorizado) return String(o.idMotorizado) === String(user.id);
+    return (o.motorizadoAsignado || "")
+      .toLowerCase()
+      .includes(user.nombreCompleto.toLowerCase());
+  };
 
   // Filtros por estación
   const pedidosRecepcion = orders.filter((o) => o.estado === "PENDIENTE" || o.estado === "LISTO_PARA_ENTREGA");
   const pedidosCocina = orders.filter((o) => o.estado === "EN_PREPARACION");
-  const pedidosMotorizado = orders.filter((o) => o.estado === "LISTO_PARA_ENTREGA" || o.estado === "EN_CAMINO");
+  const pedidosMotorizado = orders.filter(
+    (o) =>
+      (o.estado === "LISTO_PARA_ENTREGA" || o.estado === "EN_CAMINO") &&
+      isOrderAssignedToCurrentRider(o)
+  );
 
   // Conteo por etapas de la pipeline en tiempo real
   const countPendientes = orders.filter((o) => o.estado === "PENDIENTE").length;
@@ -939,7 +965,13 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
 
                   {order.estado === "LISTO_PARA_ENTREGA" && (
                     <div className="dispatch-action-box">
-                      <label>🥡 ¡Cocina ya preparó este pedido! Asigna el motorizado para salida:</label>
+                      {hasAssignedRider(order) ? (
+                        <label>
+                          ✅ Asignado a <strong>{order.motorizadoAsignado}</strong> · Esperando que el repartidor inicie ruta (puedes reasignar si hace falta):
+                        </label>
+                      ) : (
+                        <label>🥡 ¡Cocina ya preparó este pedido! Asigna un motorizado para el recojo:</label>
+                      )}
                       <div className="assign-row">
                         <select
                           value={
@@ -982,18 +1014,12 @@ export const StaffDashboardPage: React.FC<StaffDashboardPageProps> = ({
                               agentName,
                               chosenRider.idUsuario
                             );
-                            updateOrderStatus(
-                              order.idPedido,
-                              "EN_CAMINO",
-                              agentName,
-                              `Despachado con ${chosenRider.nombreCompleto}`
-                            );
                             triggerFeedback(
-                              `🛵 Pedido #${order.idPedido} asignado y despachado con ${chosenRider.nombreCompleto}`
+                              `🛵 Pedido #${order.idPedido} asignado a ${chosenRider.nombreCompleto}. Listo para que inicie ruta.`
                             );
                           }}
                         >
-                          🛵 Asignar y Despachar
+                          {hasAssignedRider(order) ? "🔄 Reasignar Motorizado" : "🛵 Asignar Motorizado"}
                         </button>
                       </div>
                     </div>
